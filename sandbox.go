@@ -971,7 +971,7 @@ func (r *SandboxNetworkProxyRoutingParam) UnmarshalJSON(data []byte) error {
 type SandboxRuntime struct {
 	// Maximum share of the sandbox memory its filesystem can use, in percent (10-95).
 	// The filesystem is held in memory, so files written count against the sandbox
-	// memory. Defaults to 50. mk3.1 only. Immutable after creation.
+	// memory. Defaults to 80. mk3.1 only. Immutable after creation.
 	DiskPercent int64 `json:"diskPercent"`
 	// Environment variables injected into the sandbox. Supports Kubernetes EnvVar
 	// format with valueFrom references.
@@ -1052,7 +1052,7 @@ func (r SandboxRuntime) ToParam() SandboxRuntimeParam {
 type SandboxRuntimeParam struct {
 	// Maximum share of the sandbox memory its filesystem can use, in percent (10-95).
 	// The filesystem is held in memory, so files written count against the sandbox
-	// memory. Defaults to 50. mk3.1 only. Immutable after creation.
+	// memory. Defaults to 80. mk3.1 only. Immutable after creation.
 	DiskPercent param.Opt[int64] `json:"diskPercent,omitzero"`
 	// Absolute expiration timestamp in ISO 8601 format when the sandbox will be
 	// deleted
