@@ -146,6 +146,9 @@ func TestSnapshotForkWithOptionalParams(t *testing.T) {
 					Secret: blaxel.Bool(true),
 					Value:  blaxel.String("my-value"),
 				}},
+				Labels: map[string]string{
+					"foo": "string",
+				},
 				Lifecycle: blaxel.SandboxLifecycleParam{
 					ExpirationPolicies: []blaxel.ExpirationPolicyParam{{
 						Action: blaxel.ExpirationPolicyActionDelete,
