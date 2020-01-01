@@ -163,8 +163,10 @@ type SandboxForkRequestParam struct {
 	// empty list keeps none; a volume left out is empty in the fork, its mount path a
 	// plain directory of its root filesystem. Each entry names a volume of the source
 	// (a running sandbox, or the snapshot the fork is made from); mountPath and sizeMb
-	// may be omitted and, when given, must be the source's. Persistent volumes always
-	// follow the source. Only valid when targetType is sandbox.
+	// may be omitted and, when given, must be the source's. A source that mounts a
+	// persistent volume cannot be forked: a persistent volume is attached to one
+	// sandbox at a time, so the fork is refused with 409 RESOURCE_IN_USE before
+	// anything is created. Only valid when targetType is sandbox.
 	Volumes []VolumeAttachmentParam `json:"volumes,omitzero"`
 	paramObj
 }
