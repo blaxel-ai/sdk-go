@@ -422,7 +422,9 @@ type ImageNewParams struct {
 	Generation param.Opt[string] `json:"generation,omitzero"`
 	// A pre-built Docker image reference (e.g., docker.io/myorg/myimage:latest).
 	// References with a registry hostname start an asynchronous import that downloads
-	// and converts the image for the resource runtime.
+	// and converts the image for the resource runtime. A reference without one, such
+	// as ubuntu:24.04, is rejected with 400; write docker.io/library/ubuntu:24.04 for
+	// a Docker Hub image.
 	Image param.Opt[string] `json:"image,omitzero"`
 	// Memory for the registry import worker in MiB. Only supported when image is a
 	// registry reference. When omitted, the platform default is used.
