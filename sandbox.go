@@ -318,6 +318,10 @@ type Sandbox struct {
 	// Time in seconds until the sandbox is automatically deleted based on TTL and
 	// lifecycle policies. Only present for sandboxes with lifecycle configured.
 	ExpiresIn int64 `json:"expiresIn"`
+	// The sandbox (and snapshot, when there was one) a forked sandbox was created
+	// from. It is a link kept for context: the fork does not depend on either, and
+	// both may have been deleted since.
+	ForkedFrom SandboxForkedFrom `json:"forkedFrom"`
 	// Last time the sandbox was used (read-only, managed by the system)
 	LastUsedAt string `json:"lastUsedAt"`
 	// Infrastructure generation this sandbox is deployed on (mk3.0 or mk3.1).
@@ -340,6 +344,7 @@ type Sandbox struct {
 		Errors         respjson.Field
 		Events         respjson.Field
 		ExpiresIn      respjson.Field
+		ForkedFrom     respjson.Field
 		LastUsedAt     respjson.Field
 		NodeGeneration respjson.Field
 		State          respjson.Field
@@ -472,6 +477,31 @@ func (r *SandboxError) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 
+// The sandbox (and snapshot, when there was one) a forked sandbox was created
+// from. It is a link kept for context: the fork does not depend on either, and
+// both may have been deleted since.
+type SandboxForkedFrom struct {
+	// Name of the sandbox the fork was created from. For a fork of a snapshot, the
+	// sandbox that snapshot was captured from.
+	Sandbox string `json:"sandbox"`
+	// Identifier of the snapshot the fork was created from. Empty when the fork copied
+	// the source sandbox's live state directly.
+	SnapshotID string `json:"snapshotId"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		Sandbox     respjson.Field
+		SnapshotID  respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r SandboxForkedFrom) RawJSON() string { return r.JSON.raw }
+func (r *SandboxForkedFrom) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
 // Current state of the sandbox (read-only, managed by the system)
 type SandboxState string
 
@@ -497,6 +527,10 @@ type SandboxParam struct {
 	// memory, so restoring it produces a sandbox with the same disk state and freshly
 	// started processes.
 	Archive SandboxArchiveParam `json:"archive,omitzero"`
+	// The sandbox (and snapshot, when there was one) a forked sandbox was created
+	// from. It is a link kept for context: the fork does not depend on either, and
+	// both may have been deleted since.
+	ForkedFrom SandboxForkedFromParam `json:"forkedFrom,omitzero"`
 	paramObj
 }
 
@@ -566,6 +600,27 @@ func (r SandboxErrorParam) MarshalJSON() (data []byte, err error) {
 	return param.MarshalObject(r, (*shadow)(&r))
 }
 func (r *SandboxErrorParam) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+// The sandbox (and snapshot, when there was one) a forked sandbox was created
+// from. It is a link kept for context: the fork does not depend on either, and
+// both may have been deleted since.
+type SandboxForkedFromParam struct {
+	// Name of the sandbox the fork was created from. For a fork of a snapshot, the
+	// sandbox that snapshot was captured from.
+	Sandbox param.Opt[string] `json:"sandbox,omitzero"`
+	// Identifier of the snapshot the fork was created from. Empty when the fork copied
+	// the source sandbox's live state directly.
+	SnapshotID param.Opt[string] `json:"snapshotId,omitzero"`
+	paramObj
+}
+
+func (r SandboxForkedFromParam) MarshalJSON() (data []byte, err error) {
+	type shadow SandboxForkedFromParam
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *SandboxForkedFromParam) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 

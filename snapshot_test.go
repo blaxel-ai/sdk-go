@@ -158,6 +158,13 @@ func TestSnapshotForkWithOptionalParams(t *testing.T) {
 				Prefix:     blaxel.String("prefix"),
 				SnapshotID: blaxel.String("snapshotId"),
 				Traffic:    blaxel.Int(10),
+				Volumes: []blaxel.VolumeAttachmentParam{{
+					MountPath: blaxel.String("/mnt/data"),
+					Name:      blaxel.String("my-volume"),
+					ReadOnly:  blaxel.Bool(false),
+					SizeMB:    blaxel.Int(102400),
+					Type:      blaxel.VolumeAttachmentTypePersistent,
+				}},
 			},
 		},
 	)
