@@ -816,6 +816,10 @@ type SandboxNetworkProxy struct {
 	// these are reachable. Supports wildcards (e.g. \*.malware.com). If both
 	// allowedDomains and forbiddenDomains are set, allowedDomains takes precedence.
 	ForbiddenDomains []string `json:"forbiddenDomains"`
+	// Name of the proxy the sandbox uses, in its own VPC and region. Left out, the
+	// sandbox uses the default proxy of its region. Preview: requires the
+	// agent-proxy-v2 feature.
+	Name string `json:"name"`
 	// Per-destination routing rules with header/body injection and secrets. Use
 	// destinations ["*"] for global rules that apply to all destinations.
 	Routing []SandboxNetworkProxyRouting `json:"routing"`
@@ -824,6 +828,7 @@ type SandboxNetworkProxy struct {
 		AllowedDomains   respjson.Field
 		Bypass           respjson.Field
 		ForbiddenDomains respjson.Field
+		Name             respjson.Field
 		Routing          respjson.Field
 		ExtraFields      map[string]respjson.Field
 		raw              string
@@ -996,6 +1001,10 @@ func (r *SandboxNetworkFirewallParam) UnmarshalJSON(data []byte) error {
 // Proxy configuration for routing sandbox HTTP traffic through the platform proxy
 // with MITM inspection and per-destination header/body injection
 type SandboxNetworkProxyParam struct {
+	// Name of the proxy the sandbox uses, in its own VPC and region. Left out, the
+	// sandbox uses the default proxy of its region. Preview: requires the
+	// agent-proxy-v2 feature.
+	Name param.Opt[string] `json:"name,omitzero"`
 	// List of allowed external domains (allowlist). When set, only these domains are
 	// reachable. Supports wildcards (e.g. \*.s3.amazonaws.com).
 	AllowedDomains []string `json:"allowedDomains,omitzero"`

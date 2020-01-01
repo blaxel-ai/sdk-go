@@ -30,7 +30,11 @@ func TestSecretNewWithOptionalParams(t *testing.T) {
 		Secret: blaxel.SecretParam{
 			Destinations: []string{"string"},
 			Name:         "name",
-			Value:        blaxel.String("value"),
+			EncryptionContext: map[string]string{
+				"foo": "string",
+			},
+			SecretManager: blaxel.String("secretManager"),
+			Value:         blaxel.String("value"),
 		},
 	})
 	if err != nil {

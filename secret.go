@@ -79,6 +79,18 @@ type Secret struct {
 	Name string `json:"name" api:"required"`
 	// The date and time when the secret was first created
 	CreatedAt string `json:"createdAt"`
+	// Encryption context your key requires to decrypt the value, for a secret
+	// encrypted with your own key. At most 16 pairs. A value is a fixed string or one
+	// request attribute, resolved when the secret is used: {{request.host}},
+	// {{request.method}}, {{workspace}}, {{account}} or {{sandbox}}. Not accepted with
+	// the "default" secret manager.
+	EncryptionContext map[string]string `json:"encryptionContext"`
+	// Secret manager that encrypts the secret: "default" or the name of a secret
+	// manager of the workspace. With "default" the value is the plaintext, which is
+	// encrypted before it is stored. With any other secret manager the value is the
+	// base64 ciphertext produced with your own key: it is stored as is and can never
+	// be read here.
+	SecretManager string `json:"secretManager"`
 	// Delivery of the latest change to every region. Absent once every region applied
 	// it; PENDING while a region has not yet; DEGRADED when a region has been behind
 	// for more than 15 minutes; DELETING for a deleted secret not yet removed from
@@ -92,14 +104,16 @@ type Secret struct {
 	Value string `json:"value"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
-		Destinations respjson.Field
-		Name         respjson.Field
-		CreatedAt    respjson.Field
-		Status       respjson.Field
-		UpdatedAt    respjson.Field
-		Value        respjson.Field
-		ExtraFields  map[string]respjson.Field
-		raw          string
+		Destinations      respjson.Field
+		Name              respjson.Field
+		CreatedAt         respjson.Field
+		EncryptionContext respjson.Field
+		SecretManager     respjson.Field
+		Status            respjson.Field
+		UpdatedAt         respjson.Field
+		Value             respjson.Field
+		ExtraFields       map[string]respjson.Field
+		raw               string
 	} `json:"-"`
 }
 
@@ -143,8 +157,20 @@ type SecretParam struct {
 	Destinations []string `json:"destinations,omitzero" api:"required"`
 	// Case-sensitive secret name
 	Name string `json:"name" api:"required"`
+	// Secret manager that encrypts the secret: "default" or the name of a secret
+	// manager of the workspace. With "default" the value is the plaintext, which is
+	// encrypted before it is stored. With any other secret manager the value is the
+	// base64 ciphertext produced with your own key: it is stored as is and can never
+	// be read here.
+	SecretManager param.Opt[string] `json:"secretManager,omitzero"`
 	// Secret value. Write-only, never returned by the API
 	Value param.Opt[string] `json:"value,omitzero"`
+	// Encryption context your key requires to decrypt the value, for a secret
+	// encrypted with your own key. At most 16 pairs. A value is a fixed string or one
+	// request attribute, resolved when the secret is used: {{request.host}},
+	// {{request.method}}, {{workspace}}, {{account}} or {{sandbox}}. Not accepted with
+	// the "default" secret manager.
+	EncryptionContext map[string]string `json:"encryptionContext,omitzero"`
 	paramObj
 }
 
