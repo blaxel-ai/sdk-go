@@ -254,9 +254,20 @@ type WorkspaceRuntimeSandbox struct {
 	// SANDBOX_DISABLE_PROCESS_LOGGING=true to disable per-process stdout/stderr
 	// logging. Requires sandbox-api v0.2.28+.
 	DisableProcessLogging bool `json:"disableProcessLogging"`
+	// How sandboxes of this workspace use the network proxy. "default": a sandbox runs
+	// through the proxy only when it sets network proxy settings (spec.network.proxy
+	// or domain filters). "forced": every sandbox created in the workspace runs
+	// through the proxy, including one that sets no network proxy settings, and an
+	// update cannot take a sandbox off it; spec.network.proxy.bypass still applies.
+	// Sandboxes that already exist when the mode changes are left as they are. Left
+	// out of an update, the stored mode is kept: send "default" to go back.
+	//
+	// Any of "default", "forced".
+	ProxyMode string `json:"proxyMode"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		DisableProcessLogging respjson.Field
+		ProxyMode             respjson.Field
 		ExtraFields           map[string]respjson.Field
 		raw                   string
 	} `json:"-"`
