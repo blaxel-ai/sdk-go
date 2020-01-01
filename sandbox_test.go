@@ -237,6 +237,10 @@ func TestSandboxNewWithOptionalParams(t *testing.T) {
 			Archive: blaxel.SandboxArchiveParam{
 				Restore: blaxel.SandboxArchiveRestoreParam{},
 			},
+			ForkedFrom: blaxel.SandboxForkedFromParam{
+				Sandbox:    blaxel.String("my-sandbox"),
+				SnapshotID: blaxel.String("snap_abc123"),
+			},
 		},
 		CreateIfNotExist: blaxel.Bool(true),
 	})
@@ -497,6 +501,10 @@ func TestSandboxUpdateWithOptionalParams(t *testing.T) {
 				},
 				Archive: blaxel.SandboxArchiveParam{
 					Restore: blaxel.SandboxArchiveRestoreParam{},
+				},
+				ForkedFrom: blaxel.SandboxForkedFromParam{
+					Sandbox:    blaxel.String("my-sandbox"),
+					SnapshotID: blaxel.String("snap_abc123"),
 				},
 			},
 		},
