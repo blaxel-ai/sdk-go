@@ -151,9 +151,21 @@ type SandboxForkRequestParam struct {
 	// variable the source already carries takes this value in the fork, one it does
 	// not is added, and every other variable of the source is kept.
 	Envs []shared.EnvParam `json:"envs,omitzero"`
+	// Key-value pairs for organizing and filtering resources. Labels can be used to
+	// categorize resources by environment, project, team, or any custom taxonomy.
+	Labels map[string]string `json:"labels,omitzero"`
 	// Lifecycle configuration controlling automatic sandbox deletion based on idle
 	// time, max age, or specific dates
 	Lifecycle SandboxLifecycleParam `json:"lifecycle,omitzero"`
+	// Volumes the fork has, written like a sandbox's spec.volumes. When omitted, the
+	// fork is an exact copy of its source and gets a copy of every ephemeral volume.
+	// When set, the fork gets a copy of only the ephemeral volumes listed, and an
+	// empty list keeps none; a volume left out is empty in the fork, its mount path a
+	// plain directory of its root filesystem. Each entry names a volume of the source
+	// (a running sandbox, or the snapshot the fork is made from); mountPath and sizeMb
+	// may be omitted and, when given, must be the source's. Persistent volumes always
+	// follow the source. Only valid when targetType is sandbox.
+	Volumes []VolumeAttachmentParam `json:"volumes,omitzero"`
 	paramObj
 }
 
@@ -179,11 +191,14 @@ type SandboxForkResponse struct {
 	//
 	// Any of "sandbox", "application".
 	Type SandboxForkResponseType `json:"type"`
+	// Auto-generated endpoint URL for accessing the created or updated resource.
+	URL string `json:"url"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		Name        respjson.Field
 		SnapshotID  respjson.Field
 		Type        respjson.Field
+		URL         respjson.Field
 		ExtraFields map[string]respjson.Field
 		raw         string
 	} `json:"-"`
