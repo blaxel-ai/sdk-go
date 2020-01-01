@@ -1,12 +1,5 @@
 # Changelog
 
-## [0.33.4](https://github.com/blaxel-ai/sdk-go/compare/v0.33.3...v0.33.4) (2026-12-01)
-
-
-### Bug Fixes
-
-* **api:** diskPercent defaults to 80, not 50 ([21fe57d](https://github.com/blaxel-ai/sdk-go/commit/21fe57da9502e4caa1e0bf318256d90f39affdda))
-
 ## [0.33.3](https://github.com/blaxel-ai/sdk-go/compare/v0.33.2...v0.33.3) (2026-11-28)
 
 
