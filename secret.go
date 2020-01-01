@@ -91,7 +91,8 @@ type Secret struct {
 	// Encryption context the value was encrypted with, only with a KMS you registered.
 	// Your key decrypts only with the same context. A value is a fixed string or
 	// exactly one of {{request.host}}, {{request.method}}, {{workspace}}, {{sandbox}},
-	// which the proxy fills in for each request. Write-only.
+	// {{account}}, which the proxy fills in for each request. {{account}} is filled in
+	// only by a proxy deployed for your workspace. Write-only.
 	EncryptionContext map[string]string `json:"encryptionContext"`
 	// KMS whose key encrypts the value. "default" (Blaxel's key) takes the value in
 	// clear. A KMS you registered takes the base64 ciphertext your key returned, which
@@ -200,7 +201,8 @@ type SecretParam struct {
 	// Encryption context the value was encrypted with, only with a KMS you registered.
 	// Your key decrypts only with the same context. A value is a fixed string or
 	// exactly one of {{request.host}}, {{request.method}}, {{workspace}}, {{sandbox}},
-	// which the proxy fills in for each request. Write-only.
+	// {{account}}, which the proxy fills in for each request. {{account}} is filled in
+	// only by a proxy deployed for your workspace. Write-only.
 	EncryptionContext map[string]string `json:"encryptionContext,omitzero"`
 	paramObj
 }
