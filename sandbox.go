@@ -731,7 +731,8 @@ func (r SandboxNetwork) ToParam() SandboxNetworkParam {
 // gateway
 type SandboxNetworkEgress struct {
 	// Name of the egress gateway to route traffic through. The gateway must exist in
-	// the default VPC.
+	// the default VPC. Refused on a sandbox its workspace forces on the network proxy
+	// (spec.network.proxy.forced).
 	Gateway string `json:"gateway"`
 	// Egress mode. Use 'dedicated' for a dedicated egress IP.
 	Mode string `json:"mode"`
@@ -816,6 +817,14 @@ type SandboxNetworkProxy struct {
 	// these are reachable. Supports wildcards (e.g. \*.malware.com). If both
 	// allowedDomains and forbiddenDomains are set, allowedDomains takes precedence.
 	ForbiddenDomains []string `json:"forbiddenDomains"`
+	// True when the workspace's proxy mode (runtime.sandbox.proxyMode "forced") put
+	// this sandbox on the proxy when it was created. The sandbox then runs through the
+	// proxy even with no other network proxy setting, and has the "proxy" firewall
+	// ruleset whatever spec.network.firewall says: its outbound traffic that does not
+	// go through the proxy is dropped, except to private addresses. An update cannot
+	// take it off or give it an egress gateway (spec.network.egress.gateway), and it
+	// cannot be forked. Set by the platform.
+	Forced bool `json:"forced"`
 	// Per-destination routing rules with header/body injection and secrets. Use
 	// destinations ["*"] for global rules that apply to all destinations.
 	Routing []SandboxNetworkProxyRouting `json:"routing"`
@@ -824,6 +833,7 @@ type SandboxNetworkProxy struct {
 		AllowedDomains   respjson.Field
 		Bypass           respjson.Field
 		ForbiddenDomains respjson.Field
+		Forced           respjson.Field
 		Routing          respjson.Field
 		ExtraFields      map[string]respjson.Field
 		raw              string
@@ -937,7 +947,8 @@ func (r *SandboxNetworkParam) UnmarshalJSON(data []byte) error {
 // gateway
 type SandboxNetworkEgressParam struct {
 	// Name of the egress gateway to route traffic through. The gateway must exist in
-	// the default VPC.
+	// the default VPC. Refused on a sandbox its workspace forces on the network proxy
+	// (spec.network.proxy.forced).
 	Gateway param.Opt[string] `json:"gateway,omitzero"`
 	// Egress mode. Use 'dedicated' for a dedicated egress IP.
 	Mode param.Opt[string] `json:"mode,omitzero"`
