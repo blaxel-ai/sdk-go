@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/blaxel-ai/sdk-go/internal/requestconfig"
 	"github.com/blaxel-ai/sdk-go/option"
 )
 
@@ -76,7 +75,7 @@ func (r *Client) Run(
 	opts ...option.RequestOption,
 ) (res *http.Response, err error) {
 	baseURL := GetRunURL() + "/" + workspace + "/" + pluralizeResourceType(resourceType) + "/" + resourceName
-	opts = append(opts, requestconfig.WithResourceBaseURL(baseURL))
+	opts = append(opts, option.WithBaseURL(baseURL))
 	opts = append(opts, option.WithResponseBodyInto(&res))
 	// Set workspace for token refresh save callback
 	if workspace != "" {
@@ -106,7 +105,7 @@ func (r *Client) RunWithMetadata(
 		// Fall back to constructed URL
 		baseURL = GetRunURL() + "/" + workspace + "/" + pluralizeResourceType(resourceType) + "/" + resourceName
 	}
-	opts = append(opts, requestconfig.WithResourceBaseURL(baseURL))
+	opts = append(opts, option.WithBaseURL(baseURL))
 	opts = append(opts, option.WithResponseBodyInto(&res))
 	// Set workspace for token refresh save callback
 	if workspace != "" {
@@ -125,7 +124,7 @@ func (r *Client) RunLocal(
 	body any,
 	opts ...option.RequestOption,
 ) (res *http.Response, err error) {
-	opts = append(opts, requestconfig.WithResourceBaseURL("http://localhost:1338"))
+	opts = append(opts, option.WithBaseURL("http://localhost:1338"))
 	opts = append(opts, option.WithResponseBodyInto(&res))
 	err = r.Execute(ctx, method, path, body, nil, opts...)
 	return

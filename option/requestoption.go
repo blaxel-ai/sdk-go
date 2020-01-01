@@ -23,8 +23,6 @@ import (
 type RequestOption = requestconfig.RequestOption
 
 // WithBaseURL returns a RequestOption that sets the BaseURL for the client.
-// OAuth token requests (client credentials and refresh tokens) are also sent
-// to this URL.
 //
 // For security reasons, ensure that the base URL is trusted.
 func WithBaseURL(base string) RequestOption {
@@ -39,7 +37,6 @@ func WithBaseURL(base string) RequestOption {
 		}
 
 		r.BaseURL = u
-		r.AuthBaseURL = u
 		return nil
 	})
 }

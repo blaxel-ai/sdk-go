@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/blaxel-ai/sdk-go/internal/apiwarning"
 	"io"
 	"net/http"
 	"strings"
@@ -110,7 +109,6 @@ func (state *OAuth2State) GetToken(cfg *RequestConfig) (string, error) {
 	}
 
 	oauthRes, err := handler(oAuthReq)
-	apiwarning.Report(oauthRes)
 	if err != nil {
 		return "", fmt.Errorf("requestconfig: OAuth2 token request failed: %w", err)
 	}
@@ -150,7 +148,7 @@ func (r *OAuth2State) find(cfg *RequestConfig) *oAuthTokenInfo {
 }
 
 func (state *OAuth2State) authUrl(cfg *RequestConfig) (string, error) {
-	authUrl, err := cfg.tokenURL(state.authPath)
+	authUrl, err := cfg.BaseURL.Parse(strings.TrimLeft(state.authPath, "/"))
 	if err != nil {
 		err = fmt.Errorf("requestconfig: failed to parse OAuth2 token URL: %w", err)
 		return "", err
@@ -464,7 +462,7 @@ func (state *OAuth2RefreshState) redeem(cfg *RequestConfig, info *oauth2RefreshT
 		return 0, fmt.Errorf("requestconfig: no refresh token available")
 	}
 
-	authUrl, err := cfg.tokenURL("oauth/token")
+	authUrl, err := cfg.BaseURL.Parse("oauth/token")
 	if err != nil {
 		return 0, fmt.Errorf("requestconfig: failed to parse refresh URL: %w", err)
 	}
@@ -502,7 +500,6 @@ func (state *OAuth2RefreshState) redeem(cfg *RequestConfig, info *oauth2RefreshT
 	}
 
 	res, err := handler(req)
-	apiwarning.Report(res)
 	if err != nil {
 		return 0, fmt.Errorf("requestconfig: refresh token request failed: %w", err)
 	}
