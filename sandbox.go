@@ -1491,7 +1491,11 @@ type SandboxNewParams struct {
 	// If true, return the existing sandbox instead of a 409 when one with this name is
 	// alive. A name held by a FAILED or TERMINATED sandbox is reused, and a deletion
 	// or a concurrent creation still in flight is waited for (with backoff) so the
-	// response is the sandbox, not a conflict to retry.
+	// response is the sandbox, not a conflict to retry. Without metadata.name and
+	// metadata.displayName, the match is on metadata.externalId instead, which is then
+	// required. The newest live sandbox with this external ID is returned, and
+	// concurrent creates for one external ID create a single sandbox, named by the
+	// server.
 	CreateIfNotExist param.Opt[bool] `query:"createIfNotExist,omitzero" json:"-"`
 	paramObj
 }
