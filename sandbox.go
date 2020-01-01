@@ -816,6 +816,11 @@ type SandboxNetworkProxy struct {
 	// these are reachable. Supports wildcards (e.g. \*.malware.com). If both
 	// allowedDomains and forbiddenDomains are set, allowedDomains takes precedence.
 	ForbiddenDomains []string `json:"forbiddenDomains"`
+	// True when the workspace's proxy mode (runtime.sandbox.proxyMode "forced") put
+	// this sandbox on the proxy when it was created. The sandbox then runs through the
+	// proxy even with no other network proxy setting, and an update cannot take it
+	// off. Set by the platform.
+	Forced bool `json:"forced"`
 	// Per-destination routing rules with header/body injection and secrets. Use
 	// destinations ["*"] for global rules that apply to all destinations.
 	Routing []SandboxNetworkProxyRouting `json:"routing"`
@@ -824,6 +829,7 @@ type SandboxNetworkProxy struct {
 		AllowedDomains   respjson.Field
 		Bypass           respjson.Field
 		ForbiddenDomains respjson.Field
+		Forced           respjson.Field
 		Routing          respjson.Field
 		ExtraFields      map[string]respjson.Field
 		raw              string
