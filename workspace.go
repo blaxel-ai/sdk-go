@@ -254,9 +254,34 @@ type WorkspaceRuntimeSandbox struct {
 	// SANDBOX_DISABLE_PROCESS_LOGGING=true to disable per-process stdout/stderr
 	// logging. Requires sandbox-api v0.2.28+.
 	DisableProcessLogging bool `json:"disableProcessLogging"`
+	// How sandboxes of this workspace use the network proxy. "default": a sandbox runs
+	// through the proxy only when it sets network proxy settings (spec.network.proxy
+	// or domain filters). "forced": every sandbox created in the workspace runs
+	// through the proxy, including one that sets no network proxy settings, and gets
+	// the "proxy" firewall ruleset (spec.network.firewall.rulesets) whatever it asks
+	// for: outbound traffic that does not go through the proxy is dropped, except to
+	// private addresses. That covers non-HTTP traffic, destinations listed in
+	// spec.network.proxy.bypass, and a sandbox whose proxy variables were changed. An
+	// update cannot take a sandbox off the proxy. A sandbox is forked only to another
+	// sandbox, and only when it already runs through the proxy behind the "proxy"
+	// firewall ruleset: its fork is then forced too and starts with the same firewall.
+	// Every other fork is refused: a fork to an application, and a fork of a sandbox
+	// that does not run through the proxy, has no "proxy" firewall ruleset or has an
+	// egress gateway, such as one created before the mode. A sandbox created in the
+	// workspace cannot name an egress gateway (spec.network.egress.gateway), whose
+	// traffic would not go through the proxy: the creation is refused. Sandboxes that
+	// already exist when the mode changes are left as they are. A change of mode can
+	// take a few minutes to reach sandbox creation: a sandbox created in that time may
+	// still follow the previous mode, and it keeps what it was created with, so read
+	// its spec.network.proxy.forced to check. Left out of an update, the stored mode
+	// is kept: send "default" to go back.
+	//
+	// Any of "default", "forced".
+	ProxyMode string `json:"proxyMode"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		DisableProcessLogging respjson.Field
+		ProxyMode             respjson.Field
 		ExtraFields           map[string]respjson.Field
 		raw                   string
 	} `json:"-"`
