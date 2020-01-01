@@ -71,14 +71,25 @@ func (r *SecretService) Delete(ctx context.Context, secretName string, opts ...o
 // version and the latest one is resolved at runtime, only for requests to its
 // destinations.
 type Secret struct {
-	// Destinations the secret resolves for, same syntax as routing destinations: a
-	// host, optionally followed by a path glob. The secret is never substituted toward
-	// any other destination.
-	Destinations []string `json:"destinations" api:"required"`
 	// Case-sensitive secret name
 	Name string `json:"name" api:"required"`
 	// The date and time when the secret was first created
 	CreatedAt string `json:"createdAt"`
+	// Destinations the secret resolves for, same syntax as routing destinations: a
+	// host, optionally followed by a path glob. The secret is never substituted toward
+	// any other destination. A new secret without destinations goes to ["*"], every
+	// host. An update without destinations keeps the current ones.
+	Destinations []string `json:"destinations"`
+	// Encryption context the value was encrypted with, only with a KMS you registered.
+	// Your key decrypts only with the same context. A value is a fixed string or
+	// exactly one of {{request.host}}, {{request.method}}, {{workspace}}, {{sandbox}},
+	// which the proxy fills in for each request. Write-only.
+	EncryptionContext map[string]string `json:"encryptionContext"`
+	// KMS whose key encrypts the value. "default" (Blaxel's key) takes the value in
+	// clear. A KMS you registered takes the base64 ciphertext your key returned, which
+	// Blaxel stores and never reads. A new secret without one uses "default"; an
+	// update without one keeps the current one.
+	Kms string `json:"kms"`
 	// Delivery of the latest change to every region. Absent once every region applied
 	// it; PENDING while a region has not yet; DEGRADED when a region has been behind
 	// for more than 15 minutes; DELETING for a deleted secret not yet removed from
@@ -92,14 +103,16 @@ type Secret struct {
 	Value string `json:"value"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
-		Destinations respjson.Field
-		Name         respjson.Field
-		CreatedAt    respjson.Field
-		Status       respjson.Field
-		UpdatedAt    respjson.Field
-		Value        respjson.Field
-		ExtraFields  map[string]respjson.Field
-		raw          string
+		Name              respjson.Field
+		CreatedAt         respjson.Field
+		Destinations      respjson.Field
+		EncryptionContext respjson.Field
+		Kms               respjson.Field
+		Status            respjson.Field
+		UpdatedAt         respjson.Field
+		Value             respjson.Field
+		ExtraFields       map[string]respjson.Field
+		raw               string
 	} `json:"-"`
 }
 
@@ -135,16 +148,27 @@ const (
 // version and the latest one is resolved at runtime, only for requests to its
 // destinations.
 //
-// The properties Destinations, Name are required.
+// The property Name is required.
 type SecretParam struct {
-	// Destinations the secret resolves for, same syntax as routing destinations: a
-	// host, optionally followed by a path glob. The secret is never substituted toward
-	// any other destination.
-	Destinations []string `json:"destinations,omitzero" api:"required"`
 	// Case-sensitive secret name
 	Name string `json:"name" api:"required"`
+	// KMS whose key encrypts the value. "default" (Blaxel's key) takes the value in
+	// clear. A KMS you registered takes the base64 ciphertext your key returned, which
+	// Blaxel stores and never reads. A new secret without one uses "default"; an
+	// update without one keeps the current one.
+	Kms param.Opt[string] `json:"kms,omitzero"`
 	// Secret value. Write-only, never returned by the API
 	Value param.Opt[string] `json:"value,omitzero"`
+	// Destinations the secret resolves for, same syntax as routing destinations: a
+	// host, optionally followed by a path glob. The secret is never substituted toward
+	// any other destination. A new secret without destinations goes to ["*"], every
+	// host. An update without destinations keeps the current ones.
+	Destinations []string `json:"destinations,omitzero"`
+	// Encryption context the value was encrypted with, only with a KMS you registered.
+	// Your key decrypts only with the same context. A value is a fixed string or
+	// exactly one of {{request.host}}, {{request.method}}, {{workspace}}, {{sandbox}},
+	// which the proxy fills in for each request. Write-only.
+	EncryptionContext map[string]string `json:"encryptionContext,omitzero"`
 	paramObj
 }
 
