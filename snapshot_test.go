@@ -146,7 +146,6 @@ func TestSnapshotForkWithOptionalParams(t *testing.T) {
 					Secret: blaxel.Bool(true),
 					Value:  blaxel.String("my-value"),
 				}},
-				EphemeralVolumes: blaxel.SandboxForkRequestEphemeralVolumesCopy,
 				Lifecycle: blaxel.SandboxLifecycleParam{
 					ExpirationPolicies: []blaxel.ExpirationPolicyParam{{
 						Action: blaxel.ExpirationPolicyActionDelete,
