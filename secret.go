@@ -66,19 +66,35 @@ func (r *SecretService) Delete(ctx context.Context, secretName string, opts ...o
 	return res, err
 }
 
-// Workspace secret, referenced from proxy routing as {{SECRET:name}}. Values are
+// Workspace secret: a named value the platform keeps for the workspace. Values are
 // write-only and can never be read back. Every upsert stores a new immutable
-// version and the latest one is resolved at runtime, only for requests to its
-// destinations.
+// version and the latest one is resolved at runtime. One use is proxy routing,
+// where a rule references the secret as {{SECRET:name}}. A secret can be
+// restricted to destinations; with none it can be used toward any destination.
 type Secret struct {
-	// Destinations the secret resolves for, same syntax as routing destinations: a
-	// host, optionally followed by a path glob. The secret is never substituted toward
-	// any other destination.
-	Destinations []string `json:"destinations" api:"required"`
 	// Case-sensitive secret name
 	Name string `json:"name" api:"required"`
 	// The date and time when the secret was first created
 	CreatedAt string `json:"createdAt"`
+	// Optional restriction on where the secret may be sent, at most 50 entries, same
+	// syntax as routing destinations: a host, optionally followed by a path glob. When
+	// set, the proxy substitutes the secret only toward these destinations. When
+	// empty, the secret is not restricted to a destination: it is substituted wherever
+	// a routing rule references it, and the destinations of that rule still apply.
+	Destinations []string `json:"destinations"`
+	// Encryption context your key requires to decrypt the value, for a secret
+	// encrypted with your own key, whatever the provider of the key. At most 16 pairs.
+	// A value is a fixed string or one request attribute, resolved when the secret is
+	// used: {{request.host}}, {{request.method}}, {{workspace}}, {{account}} or
+	// {{sandbox}}. Not accepted with the "default" secret manager.
+	EncryptionContext map[string]string `json:"encryptionContext"`
+	// Secret manager that encrypts the secret: "default" or the name of a secret
+	// manager of the workspace. With "default" the value is the plaintext, which is
+	// encrypted before it is stored. With any other secret manager the value is the
+	// ciphertext produced with your own key, in the form its provider returns (base64
+	// for aws-kms, vault:v1:... for hashicorp-vault): it is stored as is and can never
+	// be read here.
+	SecretManager string `json:"secretManager"`
 	// Delivery of the latest change to every region. Absent once every region applied
 	// it; PENDING while a region has not yet; DEGRADED when a region has been behind
 	// for more than 15 minutes; DELETING for a deleted secret not yet removed from
@@ -92,14 +108,16 @@ type Secret struct {
 	Value string `json:"value"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
-		Destinations respjson.Field
-		Name         respjson.Field
-		CreatedAt    respjson.Field
-		Status       respjson.Field
-		UpdatedAt    respjson.Field
-		Value        respjson.Field
-		ExtraFields  map[string]respjson.Field
-		raw          string
+		Name              respjson.Field
+		CreatedAt         respjson.Field
+		Destinations      respjson.Field
+		EncryptionContext respjson.Field
+		SecretManager     respjson.Field
+		Status            respjson.Field
+		UpdatedAt         respjson.Field
+		Value             respjson.Field
+		ExtraFields       map[string]respjson.Field
+		raw               string
 	} `json:"-"`
 }
 
@@ -130,21 +148,37 @@ const (
 	SecretStatusDeleting SecretStatus = "DELETING"
 )
 
-// Workspace secret, referenced from proxy routing as {{SECRET:name}}. Values are
+// Workspace secret: a named value the platform keeps for the workspace. Values are
 // write-only and can never be read back. Every upsert stores a new immutable
-// version and the latest one is resolved at runtime, only for requests to its
-// destinations.
+// version and the latest one is resolved at runtime. One use is proxy routing,
+// where a rule references the secret as {{SECRET:name}}. A secret can be
+// restricted to destinations; with none it can be used toward any destination.
 //
-// The properties Destinations, Name are required.
+// The property Name is required.
 type SecretParam struct {
-	// Destinations the secret resolves for, same syntax as routing destinations: a
-	// host, optionally followed by a path glob. The secret is never substituted toward
-	// any other destination.
-	Destinations []string `json:"destinations,omitzero" api:"required"`
 	// Case-sensitive secret name
 	Name string `json:"name" api:"required"`
+	// Secret manager that encrypts the secret: "default" or the name of a secret
+	// manager of the workspace. With "default" the value is the plaintext, which is
+	// encrypted before it is stored. With any other secret manager the value is the
+	// ciphertext produced with your own key, in the form its provider returns (base64
+	// for aws-kms, vault:v1:... for hashicorp-vault): it is stored as is and can never
+	// be read here.
+	SecretManager param.Opt[string] `json:"secretManager,omitzero"`
 	// Secret value. Write-only, never returned by the API
 	Value param.Opt[string] `json:"value,omitzero"`
+	// Optional restriction on where the secret may be sent, at most 50 entries, same
+	// syntax as routing destinations: a host, optionally followed by a path glob. When
+	// set, the proxy substitutes the secret only toward these destinations. When
+	// empty, the secret is not restricted to a destination: it is substituted wherever
+	// a routing rule references it, and the destinations of that rule still apply.
+	Destinations []string `json:"destinations,omitzero"`
+	// Encryption context your key requires to decrypt the value, for a secret
+	// encrypted with your own key, whatever the provider of the key. At most 16 pairs.
+	// A value is a fixed string or one request attribute, resolved when the secret is
+	// used: {{request.host}}, {{request.method}}, {{workspace}}, {{account}} or
+	// {{sandbox}}. Not accepted with the "default" secret manager.
+	EncryptionContext map[string]string `json:"encryptionContext,omitzero"`
 	paramObj
 }
 
@@ -157,10 +191,11 @@ func (r *SecretParam) UnmarshalJSON(data []byte) error {
 }
 
 type SecretNewParams struct {
-	// Workspace secret, referenced from proxy routing as {{SECRET:name}}. Values are
+	// Workspace secret: a named value the platform keeps for the workspace. Values are
 	// write-only and can never be read back. Every upsert stores a new immutable
-	// version and the latest one is resolved at runtime, only for requests to its
-	// destinations.
+	// version and the latest one is resolved at runtime. One use is proxy routing,
+	// where a rule references the secret as {{SECRET:name}}. A secret can be
+	// restricted to destinations; with none it can be used toward any destination.
 	Secret SecretParam
 	paramObj
 }
