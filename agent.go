@@ -529,12 +529,18 @@ func (r *MetadataParam) UnmarshalJSON(data []byte) error {
 
 // Repository
 type Repository struct {
+	// User who linked this GitHub repository. Set by the server once it has checked
+	// that this user can reach the repository through the Blaxel GitHub App; pushes to
+	// the repository only deploy an agent whose link has one. Any value sent by a
+	// client is ignored.
+	LinkedBy string `json:"linkedBy"`
 	// Repository type
 	Type string `json:"type"`
 	// Repository URL
 	URL string `json:"url"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
+		LinkedBy    respjson.Field
 		Type        respjson.Field
 		URL         respjson.Field
 		ExtraFields map[string]respjson.Field
