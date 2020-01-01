@@ -79,6 +79,12 @@ type Workspace struct {
 	// and Stripe billing events). `unsafe` records a per-workspace opt-out toggled
 	// from workspace settings; absent when the account does not have the addon.
 	HipaaInfo WorkspaceHipaaInfo `json:"hipaaInfo"`
+	// Keyless (Sigstore) signature policy for registry images imported into the
+	// workspace. In audit mode, each import's linux/amd64 manifest is checked for a
+	// signature whose certificate was issued by `issuer` to a subject matching
+	// `subjectRegex`, with transparency log inclusion. The verdict is written to the
+	// build logs and the image build status; the build is never blocked.
+	ImageSignaturePolicy WorkspaceImageSignaturePolicy `json:"imageSignaturePolicy"`
 	// Key-value pairs for organizing and filtering resources. Labels can be used to
 	// categorize resources by environment, project, team, or any custom taxonomy.
 	Labels map[string]string `json:"labels"`
@@ -107,25 +113,26 @@ type Workspace struct {
 	UpdatedBy string `json:"updatedBy"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
-		ID             respjson.Field
-		AccountID      respjson.Field
-		BasetenTeamID  respjson.Field
-		CreatedAt      respjson.Field
-		CreatedBy      respjson.Field
-		DisplayName    respjson.Field
-		GroupMappings  respjson.Field
-		HipaaInfo      respjson.Field
-		Labels         respjson.Field
-		Name           respjson.Field
-		Region         respjson.Field
-		ResourceCounts respjson.Field
-		Runtime        respjson.Field
-		Status         respjson.Field
-		StatusReason   respjson.Field
-		UpdatedAt      respjson.Field
-		UpdatedBy      respjson.Field
-		ExtraFields    map[string]respjson.Field
-		raw            string
+		ID                   respjson.Field
+		AccountID            respjson.Field
+		BasetenTeamID        respjson.Field
+		CreatedAt            respjson.Field
+		CreatedBy            respjson.Field
+		DisplayName          respjson.Field
+		GroupMappings        respjson.Field
+		HipaaInfo            respjson.Field
+		ImageSignaturePolicy respjson.Field
+		Labels               respjson.Field
+		Name                 respjson.Field
+		Region               respjson.Field
+		ResourceCounts       respjson.Field
+		Runtime              respjson.Field
+		Status               respjson.Field
+		StatusReason         respjson.Field
+		UpdatedAt            respjson.Field
+		UpdatedBy            respjson.Field
+		ExtraFields          map[string]respjson.Field
+		raw                  string
 	} `json:"-"`
 }
 
@@ -208,6 +215,37 @@ type WorkspaceHipaaInfoUnsafe struct {
 // Returns the unmodified JSON received from the API
 func (r WorkspaceHipaaInfoUnsafe) RawJSON() string { return r.JSON.raw }
 func (r *WorkspaceHipaaInfoUnsafe) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+// Keyless (Sigstore) signature policy for registry images imported into the
+// workspace. In audit mode, each import's linux/amd64 manifest is checked for a
+// signature whose certificate was issued by `issuer` to a subject matching
+// `subjectRegex`, with transparency log inclusion. The verdict is written to the
+// build logs and the image build status; the build is never blocked.
+type WorkspaceImageSignaturePolicy struct {
+	// OIDC issuer expected in the signing certificate (required in audit mode)
+	Issuer string `json:"issuer"`
+	// off disables the check, audit reports the verdict without blocking the build
+	//
+	// Any of "off", "audit".
+	Mode string `json:"mode"`
+	// Regular expression (RE2) the signing certificate's subject must match (required
+	// in audit mode)
+	SubjectRegex string `json:"subjectRegex"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		Issuer       respjson.Field
+		Mode         respjson.Field
+		SubjectRegex respjson.Field
+		ExtraFields  map[string]respjson.Field
+		raw          string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r WorkspaceImageSignaturePolicy) RawJSON() string { return r.JSON.raw }
+func (r *WorkspaceImageSignaturePolicy) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 
