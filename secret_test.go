@@ -28,10 +28,11 @@ func TestSecretNewWithOptionalParams(t *testing.T) {
 	)
 	_, err := client.Secrets.New(context.TODO(), blaxel.SecretNewParams{
 		Secret: blaxel.SecretParam{
-			Destinations: []string{"string"},
 			Name:         "name",
+			Destinations: []string{"string"},
 			Value:        blaxel.String("value"),
 		},
+		IfNoneMatch: blaxel.SecretNewParamsIfNoneMatchStar,
 	})
 	if err != nil {
 		var apierr *blaxel.Error
