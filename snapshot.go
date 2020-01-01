@@ -151,6 +151,14 @@ type SandboxForkRequestParam struct {
 	// variable the source already carries takes this value in the fork, one it does
 	// not is added, and every other variable of the source is kept.
 	Envs []shared.EnvParam `json:"envs,omitzero"`
+	// What a fork into a sandbox does with the source's ephemeral volumes. copy (the
+	// default) gives the fork a copy of each, with the content the source has at the
+	// fork, which then lives on its own. none forks without them: their mount paths
+	// become plain directories of the fork's root filesystem. Only valid when
+	// targetType is sandbox and no snapshotId is given.
+	//
+	// Any of "copy", "none".
+	EphemeralVolumes SandboxForkRequestEphemeralVolumes `json:"ephemeralVolumes,omitzero"`
 	// Lifecycle configuration controlling automatic sandbox deletion based on idle
 	// time, max age, or specific dates
 	Lifecycle SandboxLifecycleParam `json:"lifecycle,omitzero"`
@@ -164,6 +172,18 @@ func (r SandboxForkRequestParam) MarshalJSON() (data []byte, err error) {
 func (r *SandboxForkRequestParam) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
+
+// What a fork into a sandbox does with the source's ephemeral volumes. copy (the
+// default) gives the fork a copy of each, with the content the source has at the
+// fork, which then lives on its own. none forks without them: their mount paths
+// become plain directories of the fork's root filesystem. Only valid when
+// targetType is sandbox and no snapshotId is given.
+type SandboxForkRequestEphemeralVolumes string
+
+const (
+	SandboxForkRequestEphemeralVolumesCopy SandboxForkRequestEphemeralVolumes = "copy"
+	SandboxForkRequestEphemeralVolumesNone SandboxForkRequestEphemeralVolumes = "none"
+)
 
 // Response returned after forking a sandbox. Contains either the new sandbox or
 // application depending on the fork type.
