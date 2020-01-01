@@ -64,6 +64,12 @@ type Workspace struct {
 	ID string `json:"id"`
 	// Workspace account id
 	AccountID string `json:"accountId"`
+	// When true, API keys, service account tokens and sessions without a recent
+	// interactive sign-in can create admin service accounts, raise service accounts to
+	// admin and create keys for admin service accounts. Off by default. Turning it on
+	// needs a workspace admin who signed in within the last 15 minutes, and every
+	// workspace admin is notified.
+	AllowAdminCredentialsWithoutSignIn bool `json:"allowAdminCredentialsWithoutSignIn"`
 	// Baseten team this workspace was provisioned for; absent on native workspaces
 	BasetenTeamID string `json:"basetenTeamId"`
 	// The date and time when the resource was created
@@ -107,25 +113,26 @@ type Workspace struct {
 	UpdatedBy string `json:"updatedBy"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
-		ID             respjson.Field
-		AccountID      respjson.Field
-		BasetenTeamID  respjson.Field
-		CreatedAt      respjson.Field
-		CreatedBy      respjson.Field
-		DisplayName    respjson.Field
-		GroupMappings  respjson.Field
-		HipaaInfo      respjson.Field
-		Labels         respjson.Field
-		Name           respjson.Field
-		Region         respjson.Field
-		ResourceCounts respjson.Field
-		Runtime        respjson.Field
-		Status         respjson.Field
-		StatusReason   respjson.Field
-		UpdatedAt      respjson.Field
-		UpdatedBy      respjson.Field
-		ExtraFields    map[string]respjson.Field
-		raw            string
+		ID                                 respjson.Field
+		AccountID                          respjson.Field
+		AllowAdminCredentialsWithoutSignIn respjson.Field
+		BasetenTeamID                      respjson.Field
+		CreatedAt                          respjson.Field
+		CreatedBy                          respjson.Field
+		DisplayName                        respjson.Field
+		GroupMappings                      respjson.Field
+		HipaaInfo                          respjson.Field
+		Labels                             respjson.Field
+		Name                               respjson.Field
+		Region                             respjson.Field
+		ResourceCounts                     respjson.Field
+		Runtime                            respjson.Field
+		Status                             respjson.Field
+		StatusReason                       respjson.Field
+		UpdatedAt                          respjson.Field
+		UpdatedBy                          respjson.Field
+		ExtraFields                        map[string]respjson.Field
+		raw                                string
 	} `json:"-"`
 }
 

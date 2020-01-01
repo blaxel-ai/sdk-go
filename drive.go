@@ -120,9 +120,11 @@ func (r *DriveService) Delete(ctx context.Context, driveName string, opts ...opt
 	return res, err
 }
 
-// Issues a short-lived JWT access token scoped to a specific drive. The token can
-// be used as Bearer authentication for direct S3 operations against the drive's
-// bucket.
+// Issues a short-lived JWT access token for direct S3 operations, requested for a
+// specific drive. Use it as Bearer authentication against the drive's bucket. The
+// token is not limited to that drive. It grants full read, write and delete access
+// to every drive's bucket in the same workspace, so share it only where that is
+// acceptable.
 func (r *DriveService) NewAccessToken(ctx context.Context, driveName string, opts ...option.RequestOption) (res *DriveNewAccessTokenResponse, err error) {
 	opts = slices.Concat(r.Options, opts)
 	if driveName == "" {
