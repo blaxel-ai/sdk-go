@@ -146,6 +146,9 @@ func TestSnapshotForkWithOptionalParams(t *testing.T) {
 					Secret: blaxel.Bool(true),
 					Value:  blaxel.String("my-value"),
 				}},
+				Labels: map[string]string{
+					"foo": "string",
+				},
 				Lifecycle: blaxel.SandboxLifecycleParam{
 					ExpirationPolicies: []blaxel.ExpirationPolicyParam{{
 						Action: blaxel.ExpirationPolicyActionDelete,
@@ -158,6 +161,13 @@ func TestSnapshotForkWithOptionalParams(t *testing.T) {
 				Prefix:     blaxel.String("prefix"),
 				SnapshotID: blaxel.String("snapshotId"),
 				Traffic:    blaxel.Int(10),
+				Volumes: []blaxel.VolumeAttachmentParam{{
+					MountPath: blaxel.String("/mnt/data"),
+					Name:      blaxel.String("my-volume"),
+					ReadOnly:  blaxel.Bool(false),
+					SizeMB:    blaxel.Int(102400),
+					Type:      blaxel.VolumeAttachmentTypePersistent,
+				}},
 			},
 		},
 	)
