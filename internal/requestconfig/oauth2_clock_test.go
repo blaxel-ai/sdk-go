@@ -64,15 +64,27 @@ func TestValidTokenRejectsWallClockExpiredToken(t *testing.T) {
 	}
 }
 
-// The refresh-token flow computes its fallback expiry the same way.
-func TestNeedsRefreshUsesWallClock(t *testing.T) {
-	info := &oauth2RefreshTokenInfo{
-		AccessToken:   "tok",
-		RefreshToken:  "refresh",
-		ExpiresAt:     wallNow().Add(-time.Minute),
-		TokenLifetime: 2 * time.Hour,
+// The refresh-token flow falls back to expires_in when the new access token is
+// not a JWT. That fallback expiry must be wall-clock only too, or needsRefresh
+// would compare it on the monotonic clock after a snapshot resume.
+func TestRefreshFallbackExpiryIsWallClockOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"opaque","refresh_token":"r2","expires_in":7200,"token_type":"Bearer"}`))
+	}))
+	defer srv.Close()
+
+	base, _ := url.Parse(srv.URL + "/")
+	cfg := &RequestConfig{Context: context.Background(), BaseURL: base, HTTPClient: srv.Client()}
+	info := &oauth2RefreshTokenInfo{AccessToken: "old", RefreshToken: "r1"}
+
+	if err := (&OAuth2RefreshState{}).doRefresh(cfg, info); err != nil {
+		t.Fatalf("doRefresh: %v", err)
 	}
-	if !needsRefresh(info) {
-		t.Fatal("needsRefresh() = false for an expired token, want true")
+	if info.AccessToken != "opaque" {
+		t.Fatalf("access token = %q, want %q", info.AccessToken, "opaque")
+	}
+	if hasMonotonic(info.ExpiresAt) {
+		t.Fatalf("refresh fallback expiry carries a monotonic reading (%v); after a snapshot resume it would hide the time spent paused", info.ExpiresAt)
 	}
 }
