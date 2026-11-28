@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.33.3](https://github.com/blaxel-ai/sdk-go/compare/v0.33.2...v0.33.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **auth:** compare token expiry on the wall clock, not the monotonic one ([4ddc35b](https://github.com/blaxel-ai/sdk-go/commit/4ddc35b820f4e6227b4ef788e5a3beff0d4b6b28))
+* **auth:** compare token expiry on the wall clock, not the monotonic one ([1ced1a5](https://github.com/blaxel-ai/sdk-go/commit/1ced1a54a5e85de30b118f4eff3b8d7ea799d1a3))
+* drop the removed *GetParams arguments from hand-written callers ([76804c6](https://github.com/blaxel-ai/sdk-go/commit/76804c6c276ec49ca2938f9ef863052d5117bf6d))
+
 ## [0.33.2](https://github.com/blaxel-ai/sdk-go/compare/v0.33.1...v0.33.2) (2026-11-13)
 
 
