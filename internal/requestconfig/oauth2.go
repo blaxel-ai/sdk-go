@@ -52,8 +52,21 @@ func (tok *oAuthTokenInfo) reset() {
 	tok.expiresAt = time.Time{}
 }
 
+// wallNow is time.Now without its monotonic reading.
+//
+// Token expiry must be compared on the wall clock. Go compares two times on
+// their monotonic readings when both carry one, and the monotonic clock does
+// not count time a workload spent suspended: a VM resumed from a snapshot
+// (scale-to-zero) gets its wall clock stepped back to the real time on wake,
+// but its monotonic clock carries on from where the snapshot stopped. An expiry
+// computed from time.Now() would then look hours younger than it is, and the
+// SDK would keep sending a token the server already considers expired.
+func wallNow() time.Time {
+	return time.Now().Round(0)
+}
+
 func (auth *oAuthTokenInfo) validToken() string {
-	if auth.AccessToken != "" && time.Now().Before(auth.expiresAt.Add(-10*time.Second)) {
+	if auth.AccessToken != "" && wallNow().Before(auth.expiresAt.Add(-10*time.Second)) {
 		return auth.AccessToken
 	}
 	return ""
@@ -117,7 +130,7 @@ func (state *OAuth2State) GetToken(cfg *RequestConfig) (string, error) {
 		return "", fmt.Errorf("requestconfig: OAuth2 token response missing access_token")
 	}
 
-	tokenInfo.expiresAt = time.Now().Add(time.Duration(tokenInfo.ExpiresIn) * time.Second)
+	tokenInfo.expiresAt = wallNow().Add(time.Duration(tokenInfo.ExpiresIn) * time.Second)
 
 	return tokenInfo.AccessToken, nil
 }
@@ -262,7 +275,7 @@ func needsRefresh(info *oauth2RefreshTokenInfo) bool {
 		refreshThreshold = 10 * time.Second
 	}
 
-	timeUntilExpiry := time.Until(info.ExpiresAt)
+	timeUntilExpiry := info.ExpiresAt.Sub(wallNow())
 	return timeUntilExpiry <= refreshThreshold
 }
 
@@ -375,7 +388,7 @@ func (state *OAuth2RefreshState) doRefresh(cfg *RequestConfig, info *oauth2Refre
 		info.ExpiresAt = expTime
 		info.TokenLifetime = expTime.Sub(iatTime)
 	} else if refreshResp.ExpiresIn > 0 {
-		info.ExpiresAt = time.Now().Add(time.Duration(refreshResp.ExpiresIn) * time.Second)
+		info.ExpiresAt = wallNow().Add(time.Duration(refreshResp.ExpiresIn) * time.Second)
 		info.TokenLifetime = time.Duration(refreshResp.ExpiresIn) * time.Second
 	}
 
