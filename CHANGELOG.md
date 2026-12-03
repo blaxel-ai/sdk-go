@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.5](https://github.com/blaxel-ai/sdk-go/compare/v0.33.4...v0.33.5) (2026-12-03)
+
+
+### Bug Fixes
+
+* **fork:** declare SandboxError for ForkSandbox error responses ([ed7cbb7](https://github.com/blaxel-ai/sdk-go/commit/ed7cbb77233b0bad2b0300ca996b2b24384efe6f))
+
 ## [0.33.3](https://github.com/blaxel-ai/sdk-go/compare/v0.33.2...v0.33.3) (2026-11-28)
 
 
