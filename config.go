@@ -13,10 +13,15 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/blaxel-ai/sdk-go/internal/filelock"
 	"github.com/blaxel-ai/sdk-go/internal/requestconfig"
 	"github.com/blaxel-ai/sdk-go/option"
 	"gopkg.in/yaml.v3"
 )
+
+// ErrRefreshTokenRejected is wrapped by errors returned when the server rejects
+// the stored refresh token (e.g. invalid_grant); the user must log in again.
+var ErrRefreshTokenRejected = requestconfig.ErrRefreshTokenRejected
 
 // Config represents the structure of ~/.blaxel/config.yaml
 type Config struct {
@@ -119,12 +124,11 @@ func (c Credentials) AuthHeaders(ctx context.Context, workspace string) (map[str
 // LoadConfig loads the configuration from ~/.blaxel/config.yaml
 func LoadConfig() (Config, error) {
 	config := Config{}
-	homeDir, err := os.UserHomeDir()
+	configPath, err := configFilePath()
 	if err != nil {
 		return config, err
 	}
 
-	configPath := filepath.Join(homeDir, ".blaxel", "config.yaml")
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		// If file doesn't exist, return empty config (not an error)
@@ -137,6 +141,9 @@ func LoadConfig() (Config, error) {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		// Invalid YAML, return empty config
 		return Config{}, nil
+	}
+	for _, ws := range config.Workspaces {
+		requestconfig.OAuth2RefreshCache.NoteStoredRefreshToken(ws.Name, ws.Credentials.RefreshToken)
 	}
 
 	return config, nil
@@ -159,16 +166,10 @@ func LoadCredentials(workspaceName string) (Credentials, error) {
 }
 
 // SaveCredentials saves updated credentials for a specific workspace.
-// Also fetches and persists the workspace ID (best-effort).
+// Also fetches and persists the workspace ID (best-effort). The config is
+// re-read and written under the config lock, so concurrent writers are not lost.
 func SaveCredentials(workspaceName string, creds Credentials) error {
-	config, err := LoadConfig()
-	if err != nil {
-		config = Config{
-			Workspaces: []WorkspaceConfig{},
-		}
-	}
-
-	// Fetch workspace ID (best-effort)
+	// Fetch workspace ID (best-effort), before taking the lock
 	var workspaceID string
 	if workspaceName != "" {
 		opts := []option.RequestOption{
@@ -189,21 +190,19 @@ func SaveCredentials(workspaceName string, creds Credentials) error {
 		}
 	}
 
-	// Find and update the workspace credentials
-	found := false
-	for i, workspace := range config.Workspaces {
-		if workspace.Name == workspaceName {
-			config.Workspaces[i].Credentials = creds
-			if workspaceID != "" {
-				config.Workspaces[i].ID = workspaceID
+	return updateConfig(func(config *Config) {
+		// Find and update the workspace credentials
+		for i, workspace := range config.Workspaces {
+			if workspace.Name == workspaceName {
+				config.Workspaces[i].Credentials = creds
+				if workspaceID != "" {
+					config.Workspaces[i].ID = workspaceID
+				}
+				return
 			}
-			found = true
-			break
 		}
-	}
 
-	// If workspace not found, add it
-	if !found {
+		// If workspace not found, add it
 		configWorkspace := WorkspaceConfig{
 			Name:        workspaceName,
 			ID:          workspaceID,
@@ -214,20 +213,92 @@ func SaveCredentials(workspaceName string, creds Credentials) error {
 			configWorkspace.Env = string(environment)
 		}
 		config.Workspaces = append(config.Workspaces, configWorkspace)
-	}
-
-	return WriteConfig(config)
+	})
 }
 
 // SetCurrentWorkspace sets the current workspace in the config
 func SetCurrentWorkspace(workspaceName string) error {
+	return updateConfig(func(config *Config) {
+		config.Context.Workspace = workspaceName
+	})
+}
+
+func configFilePath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".blaxel", "config.yaml"), nil
+}
+
+// lockConfig takes the cross-process config lock (<config path>.lock) shared
+// with the CLI and the other SDKs. On timeout it returns a no-op release.
+func lockConfig() func() {
+	configPath, err := configFilePath()
+	if err != nil {
+		return func() {}
+	}
+	if err := os.MkdirAll(filepath.Dir(configPath), 0755); err != nil {
+		return func() {}
+	}
+	release, _ := filelock.Acquire(configPath + ".lock")
+	return release
+}
+
+// updateConfig re-reads the config, applies mutate and writes it back, all
+// under the config lock.
+func updateConfig(mutate func(*Config)) error {
+	release := lockConfig()
+	defer release()
+
 	config, err := LoadConfig()
 	if err != nil {
-		config = Config{}
+		config = Config{Workspaces: []WorkspaceConfig{}}
 	}
-
-	config.Context.Workspace = workspaceName
+	mutate(&config)
 	return WriteConfig(config)
+}
+
+// configCredentialStore lets token refreshes re-read and persist device-mode
+// tokens in ~/.blaxel/config.yaml.
+type configCredentialStore struct{}
+
+func (configCredentialStore) Lock() func() { return lockConfig() }
+
+func (configCredentialStore) Load(workspace string) (requestconfig.StoredTokens, bool) {
+	config, err := LoadConfig()
+	if err != nil {
+		return requestconfig.StoredTokens{}, false
+	}
+	for _, ws := range config.Workspaces {
+		if ws.Name == workspace {
+			c := ws.Credentials
+			return requestconfig.StoredTokens{AccessToken: c.AccessToken, RefreshToken: c.RefreshToken, ExpiresIn: c.ExpiresIn}, true
+		}
+	}
+	return requestconfig.StoredTokens{}, false
+}
+
+func (configCredentialStore) Save(workspace string, tokens requestconfig.StoredTokens) error {
+	config, err := LoadConfig()
+	if err != nil {
+		return err
+	}
+	for i, ws := range config.Workspaces {
+		if ws.Name != workspace {
+			continue
+		}
+		config.Workspaces[i].Credentials.AccessToken = tokens.AccessToken
+		if tokens.RefreshToken != "" {
+			config.Workspaces[i].Credentials.RefreshToken = tokens.RefreshToken
+		}
+		if tokens.ExpiresIn > 0 {
+			config.Workspaces[i].Credentials.ExpiresIn = tokens.ExpiresIn
+		}
+		return WriteConfig(config)
+	}
+	// The workspace was removed (e.g. logout) since we read it: don't recreate it.
+	return nil
 }
 
 // WriteConfig writes the config to file
@@ -283,7 +354,35 @@ func WriteConfig(config Config) error {
 	// Write tracking
 	buf.WriteString(fmt.Sprintf("tracking: %v\n", config.Tracking))
 
-	return os.WriteFile(filepath.Join(configPath, "config.yaml"), buf.Bytes(), 0600)
+	return writeFileAtomic(filepath.Join(configPath, "config.yaml"), buf.Bytes())
+}
+
+// writeFileAtomic writes data to a temp file in the same directory and renames
+// it over path, so readers never see a partially written config.
+func writeFileAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
 }
 
 // CurrentContext returns the current workspace context
@@ -345,16 +444,8 @@ func SetTracking(enabled bool) {
 		os.Setenv("DO_NOT_TRACK", "1")
 	}
 
-	// Save to config file
-	config, err := LoadConfig()
-	if err != nil {
-		// Initialize empty config if it doesn't exist
-		config = Config{
-			Workspaces: []WorkspaceConfig{},
-		}
-	}
-
-	config.Tracking = enabled
-	// Silently fail - tracking preference is not critical
-	_ = WriteConfig(config)
+	// Save to config file. Silently fail - tracking preference is not critical
+	_ = updateConfig(func(config *Config) {
+		config.Tracking = enabled
+	})
 }

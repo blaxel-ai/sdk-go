@@ -78,8 +78,8 @@ func TestRefreshFallbackExpiryIsWallClockOnly(t *testing.T) {
 	cfg := &RequestConfig{Context: context.Background(), BaseURL: base, HTTPClient: srv.Client()}
 	info := &oauth2RefreshTokenInfo{AccessToken: "old", RefreshToken: "r1"}
 
-	if err := (&OAuth2RefreshState{}).doRefresh(cfg, info); err != nil {
-		t.Fatalf("doRefresh: %v", err)
+	if _, err := (&OAuth2RefreshState{}).redeem(cfg, info); err != nil {
+		t.Fatalf("redeem: %v", err)
 	}
 	if info.AccessToken != "opaque" {
 		t.Fatalf("access token = %q, want %q", info.AccessToken, "opaque")
