@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/blaxel-ai/sdk-go/internal/apiwarning"
 	"io"
 	"net/http"
 	"strings"
@@ -107,6 +108,7 @@ func (state *OAuth2State) GetToken(cfg *RequestConfig) (string, error) {
 	}
 
 	oauthRes, err := handler(oAuthReq)
+	apiwarning.Report(oauthRes)
 	if err != nil {
 		return "", fmt.Errorf("requestconfig: OAuth2 token request failed: %w", err)
 	}
@@ -351,6 +353,7 @@ func (state *OAuth2RefreshState) doRefresh(cfg *RequestConfig, info *oauth2Refre
 	}
 
 	res, err := handler(req)
+	apiwarning.Report(res)
 	if err != nil {
 		return fmt.Errorf("requestconfig: refresh token request failed: %w", err)
 	}
