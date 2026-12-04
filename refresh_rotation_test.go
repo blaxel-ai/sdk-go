@@ -23,9 +23,8 @@ import (
 	"github.com/blaxel-ai/sdk-go/option"
 )
 
-// tokenServer is a fake controlplane /oauth/token that rotates refresh tokens
-// like the ENG-35116 server: each redemption issues a successor, a reuse within
-// the grace window returns the same successor, and a later reuse is rejected.
+// tokenServer fakes the ENG-35116 /oauth/token: each redemption issues a successor
+// and a reuse returns the same successor (grace window); "revoked*" tokens get 400.
 type tokenServer struct {
 	*httptest.Server
 	rotate bool
