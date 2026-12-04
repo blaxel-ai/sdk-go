@@ -5,6 +5,7 @@ package requestconfig
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -155,12 +156,51 @@ func (state *OAuth2State) authUrl(cfg *RequestConfig) (string, error) {
 	return authUrl.String(), nil
 }
 
+// ErrRefreshTokenRejected is returned (wrapped) when the token endpoint rejects
+// the refresh token (HTTP 400/401/403, e.g. invalid_grant). The user must log in again.
+var ErrRefreshTokenRejected = errors.New("refresh token rejected, please log in again")
+
+// StoredTokens are the device-mode tokens persisted for a workspace.
+type StoredTokens struct {
+	AccessToken  string
+	RefreshToken string
+	ExpiresIn    int
+}
+
+// CredentialStore persists device-mode tokens so several processes sharing one
+// refresh token (CLI, MCP bridge, SDKs) survive refresh-token rotation.
+type CredentialStore interface {
+	// Lock takes the cross-process lock and always returns a release func; if
+	// the lock cannot be taken in time the caller proceeds unlocked.
+	Lock() func()
+	// Load returns the tokens stored for workspace, or ok=false if none.
+	Load(workspace string) (tokens StoredTokens, ok bool)
+	// Save writes tokens for a workspace that already exists in the store.
+	// It is called with the lock held.
+	Save(workspace string, tokens StoredTokens) error
+}
+
 // OAuth2RefreshState manages OAuth2 refresh token flow with automatic refresh.
 // It handles access tokens that can be refreshed using a refresh token.
 type OAuth2RefreshState struct {
-	mu           sync.Mutex
-	entries      sync.Map // map[oauth2RefreshKey]*oauth2RefreshTokenInfo
-	saveCallback func(workspace string, accessToken string, refreshToken string, expiresIn int) error
+	mu      sync.Mutex
+	entries sync.Map // map[oauth2RefreshKey]*oauth2RefreshTokenInfo
+	store   CredentialStore
+	// refreshMu keeps one refresh in flight per process.
+	refreshMu sync.Mutex
+	// readFromStore holds the (workspace, refresh token) pairs this process read
+	// from the store; only those credentials are written back after a refresh.
+	readFromStore sync.Map
+}
+
+type storedTokenKey struct{ Workspace, RefreshToken string }
+
+// NoteStoredRefreshToken records that refreshToken was read from the
+// credential store for workspace, so refreshes of it are persisted there.
+func (state *OAuth2RefreshState) NoteStoredRefreshToken(workspace, refreshToken string) {
+	if workspace != "" && refreshToken != "" {
+		state.readFromStore.Store(storedTokenKey{workspace, refreshToken}, struct{}{})
+	}
 }
 
 type oauth2RefreshKey struct {
@@ -176,6 +216,16 @@ type oauth2RefreshTokenInfo struct {
 	ExpiresAt     time.Time
 	TokenLifetime time.Duration
 	mu            sync.Mutex
+
+	// fromStore is true when the tokens came from the credential store; only
+	// then are rotated tokens written back. Others stay in memory.
+	fromStore bool
+	// lastSeenStored is the refresh token this process last read from or wrote
+	// to the store. A stored token is adopted only when it differs from this.
+	lastSeenStored string
+	// rejected is set after the server rejected the refresh token, so later
+	// calls fail fast instead of redeeming it again.
+	rejected error
 }
 
 // refreshTokenResponse represents the response from the refresh token endpoint
@@ -186,11 +236,18 @@ type refreshTokenResponse struct {
 	TokenType    string `json:"token_type"`
 }
 
-// SetSaveCallback sets the callback function to save credentials after refresh
-func (state *OAuth2RefreshState) SetSaveCallback(callback func(workspace string, accessToken string, refreshToken string, expiresIn int) error) {
+// SetCredentialStore sets where refreshed device-mode tokens are re-read from
+// and persisted to. With no store, rotated tokens are kept in memory only.
+func (state *OAuth2RefreshState) SetCredentialStore(store CredentialStore) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	state.saveCallback = callback
+	state.store = store
+}
+
+func (state *OAuth2RefreshState) credentialStore() CredentialStore {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return state.store
 }
 
 // GetToken returns a valid access token, refreshing if necessary
@@ -204,9 +261,8 @@ func (state *OAuth2RefreshState) GetToken(cfg *RequestConfig) (string, error) {
 	tokenInfo.mu.Lock()
 	defer tokenInfo.mu.Unlock()
 
-	// Check if token needs refresh
 	if needsRefresh(tokenInfo) {
-		if err := state.doRefresh(cfg, tokenInfo); err != nil {
+		if err := state.refresh(cfg, tokenInfo); err != nil {
 			return "", err
 		}
 	}
@@ -225,26 +281,94 @@ func (state *OAuth2RefreshState) findOrCreate(cfg *RequestConfig) *oauth2Refresh
 		return existing.(*oauth2RefreshTokenInfo)
 	}
 
-	// Parse JWT to get expiration info
-	expTime, iatTime, err := parseJWTExpiration(cfg.AccessToken)
-	tokenLifetime := time.Duration(0)
-	expiresAt := time.Time{}
-
-	if err == nil {
-		tokenLifetime = expTime.Sub(iatTime)
-		expiresAt = expTime
-	}
-
 	info := &oauth2RefreshTokenInfo{
-		AccessToken:   cfg.AccessToken,
-		RefreshToken:  cfg.RefreshToken,
-		DeviceCode:    cfg.DeviceCode,
-		ExpiresAt:     expiresAt,
-		TokenLifetime: tokenLifetime,
+		RefreshToken: cfg.RefreshToken,
+		DeviceCode:   cfg.DeviceCode,
+	}
+	info.setAccessToken(cfg.AccessToken, 0)
+
+	// Tokens passed in directly (not read from the store) are never written back.
+	if _, ok := state.readFromStore.Load(storedTokenKey{cfg.Workspace, cfg.RefreshToken}); ok {
+		info.fromStore = true
+		info.lastSeenStored = cfg.RefreshToken
 	}
 
 	actual, _ := state.entries.LoadOrStore(key, info)
 	return actual.(*oauth2RefreshTokenInfo)
+}
+
+func (info *oauth2RefreshTokenInfo) setAccessToken(token string, expiresIn int) {
+	info.AccessToken = token
+	if expTime, iatTime, err := parseJWTExpiration(token); err == nil {
+		info.ExpiresAt = expTime
+		info.TokenLifetime = expTime.Sub(iatTime)
+	} else if expiresIn > 0 {
+		info.ExpiresAt = wallNow().Add(time.Duration(expiresIn) * time.Second)
+		info.TokenLifetime = time.Duration(expiresIn) * time.Second
+	} else {
+		info.ExpiresAt = time.Time{}
+		info.TokenLifetime = 0
+	}
+}
+
+// refresh runs read → refresh → write under the process-wide mutex and, for
+// store-backed tokens, the cross-process lock.
+func (state *OAuth2RefreshState) refresh(cfg *RequestConfig, info *oauth2RefreshTokenInfo) error {
+	state.refreshMu.Lock()
+	defer state.refreshMu.Unlock()
+
+	store := state.credentialStore()
+	if !info.fromStore || store == nil || cfg.Workspace == "" {
+		if info.rejected != nil {
+			return info.rejected
+		}
+		_, err := state.redeem(cfg, info)
+		return err
+	}
+
+	release := store.Lock()
+	defer release()
+
+	if state.adoptStored(store, cfg.Workspace, info) {
+		return nil
+	}
+	if info.rejected != nil {
+		return info.rejected
+	}
+
+	expiresIn, err := state.redeem(cfg, info)
+	if err != nil {
+		return err
+	}
+	saved := StoredTokens{AccessToken: info.AccessToken, RefreshToken: info.RefreshToken, ExpiresIn: expiresIn}
+	if err := store.Save(cfg.Workspace, saved); err == nil {
+		info.lastSeenStored = info.RefreshToken
+	}
+	return nil
+}
+
+// adoptStored takes tokens another process saved since we last looked. It
+// returns true when the adopted access token is fresh enough to skip refreshing.
+func (state *OAuth2RefreshState) adoptStored(store CredentialStore, workspace string, info *oauth2RefreshTokenInfo) bool {
+	stored, ok := store.Load(workspace)
+	if !ok || stored.RefreshToken == "" {
+		return false
+	}
+	if stored.RefreshToken != info.lastSeenStored {
+		info.lastSeenStored = stored.RefreshToken
+		info.RefreshToken = stored.RefreshToken
+		info.rejected = nil
+	}
+	if stored.RefreshToken != info.RefreshToken || stored.AccessToken == "" || stored.AccessToken == info.AccessToken {
+		return false
+	}
+	candidate := &oauth2RefreshTokenInfo{RefreshToken: stored.RefreshToken}
+	candidate.setAccessToken(stored.AccessToken, 0)
+	if candidate.ExpiresAt.IsZero() || needsRefresh(candidate) {
+		return false
+	}
+	info.setAccessToken(stored.AccessToken, 0)
+	return true
 }
 
 // needsRefresh checks if the token should be refreshed.
@@ -315,14 +439,16 @@ func parseJWTExpiration(token string) (expTime time.Time, iatTime time.Time, err
 	return expTime, iatTime, nil
 }
 
-func (state *OAuth2RefreshState) doRefresh(cfg *RequestConfig, info *oauth2RefreshTokenInfo) error {
+// redeem calls the token endpoint and updates info. A rotated refresh token
+// (non-empty and different from the one sent) replaces the one in memory.
+func (state *OAuth2RefreshState) redeem(cfg *RequestConfig, info *oauth2RefreshTokenInfo) (expiresIn int, err error) {
 	if info.RefreshToken == "" {
-		return fmt.Errorf("requestconfig: no refresh token available")
+		return 0, fmt.Errorf("requestconfig: no refresh token available")
 	}
 
 	authUrl, err := cfg.BaseURL.Parse("oauth/token")
 	if err != nil {
-		return fmt.Errorf("requestconfig: failed to parse refresh URL: %w", err)
+		return 0, fmt.Errorf("requestconfig: failed to parse refresh URL: %w", err)
 	}
 
 	refreshData := map[string]string{
@@ -336,12 +462,12 @@ func (state *OAuth2RefreshState) doRefresh(cfg *RequestConfig, info *oauth2Refre
 
 	jsonData, err := json.Marshal(refreshData)
 	if err != nil {
-		return fmt.Errorf("requestconfig: failed to marshal refresh data: %w", err)
+		return 0, fmt.Errorf("requestconfig: failed to marshal refresh data: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(cfg.Context, http.MethodPost, authUrl.String(), strings.NewReader(string(jsonData)))
 	if err != nil {
-		return fmt.Errorf("requestconfig: failed to create refresh request: %w", err)
+		return 0, fmt.Errorf("requestconfig: failed to create refresh request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
@@ -352,54 +478,36 @@ func (state *OAuth2RefreshState) doRefresh(cfg *RequestConfig, info *oauth2Refre
 
 	res, err := handler(req)
 	if err != nil {
-		return fmt.Errorf("requestconfig: refresh token request failed: %w", err)
+		return 0, fmt.Errorf("requestconfig: refresh token request failed: %w", err)
 	}
 	defer res.Body.Close()
 
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		return fmt.Errorf("requestconfig: failed to read refresh response: %w", err)
+		return 0, fmt.Errorf("requestconfig: failed to read refresh response: %w", err)
 	}
 
 	if res.StatusCode >= 400 {
-		if res.StatusCode == 401 || res.StatusCode == 403 {
-			return fmt.Errorf("requestconfig: authentication failed (HTTP %d): %s\nFor more information on authentication, visit: https://docs.blaxel.ai/sdk-reference/introduction#how-authentication-works", res.StatusCode, string(body))
+		if res.StatusCode == 400 || res.StatusCode == 401 || res.StatusCode == 403 {
+			info.rejected = fmt.Errorf("requestconfig: authentication failed (HTTP %d): %w: %s\nFor more information on authentication, visit: https://docs.blaxel.ai/sdk-reference/introduction#how-authentication-works", res.StatusCode, ErrRefreshTokenRejected, string(body))
+			return 0, info.rejected
 		}
-		return fmt.Errorf("requestconfig: refresh token request returned status %d: %s", res.StatusCode, string(body))
+		return 0, fmt.Errorf("requestconfig: refresh token request returned status %d: %s", res.StatusCode, string(body))
 	}
 
 	var refreshResp refreshTokenResponse
 	if err := json.Unmarshal(body, &refreshResp); err != nil {
-		return fmt.Errorf("requestconfig: failed to parse refresh response: %w", err)
+		return 0, fmt.Errorf("requestconfig: failed to parse refresh response: %w", err)
 	}
 
 	if refreshResp.AccessToken == "" {
-		return fmt.Errorf("requestconfig: refresh response missing access_token")
+		return 0, fmt.Errorf("requestconfig: refresh response missing access_token")
 	}
 
-	// Update token info
-	info.AccessToken = refreshResp.AccessToken
-	if refreshResp.RefreshToken != "" {
+	info.setAccessToken(refreshResp.AccessToken, refreshResp.ExpiresIn)
+	if refreshResp.RefreshToken != "" && refreshResp.RefreshToken != info.RefreshToken {
 		info.RefreshToken = refreshResp.RefreshToken
 	}
-
-	// Parse new token expiration
-	if expTime, iatTime, err := parseJWTExpiration(refreshResp.AccessToken); err == nil {
-		info.ExpiresAt = expTime
-		info.TokenLifetime = expTime.Sub(iatTime)
-	} else if refreshResp.ExpiresIn > 0 {
-		info.ExpiresAt = wallNow().Add(time.Duration(refreshResp.ExpiresIn) * time.Second)
-		info.TokenLifetime = time.Duration(refreshResp.ExpiresIn) * time.Second
-	}
-
-	// Save credentials if callback is set
-	state.mu.Lock()
-	saveCallback := state.saveCallback
-	state.mu.Unlock()
-
-	if saveCallback != nil && cfg.Workspace != "" {
-		_ = saveCallback(cfg.Workspace, info.AccessToken, info.RefreshToken, refreshResp.ExpiresIn)
-	}
-
-	return nil
+	info.rejected = nil
+	return refreshResp.ExpiresIn, nil
 }
