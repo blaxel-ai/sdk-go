@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/blaxel-ai/sdk-go/internal/apiwarning"
 	"io"
 	"mime/multipart"
 	"net"
@@ -917,6 +918,7 @@ func (r *SandboxInstanceProcessService) StreamLogs(ctx context.Context, identifi
 		}
 
 		resp, err := client.Do(req)
+		apiwarning.Report(resp)
 		if err != nil {
 			reportError(err)
 			return
@@ -1010,6 +1012,7 @@ func (r *SandboxInstanceProcessService) ExecWithStreaming(ctx context.Context, b
 	req.Header.Set("Accept", "text/event-stream")
 
 	resp, err := client.Do(req)
+	apiwarning.Report(resp)
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute request: %w", err)
 	}
@@ -1399,6 +1402,7 @@ func (r *SandboxInstanceFSService) Watch(ctx context.Context, path string, callb
 		}
 
 		resp, err := client.Do(req)
+		apiwarning.Report(resp)
 		if err != nil {
 			reportError(err)
 			return

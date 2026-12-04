@@ -46,3 +46,6 @@ jobs:
 
       - name: Run process regression tests
         run: go test . -run '^(TestProcess|TestWatchStream)' -race -count=1
+
+      - name: Run server warning regression tests
+        run: go test . -run '^TestServerWarning' -race -count=1
