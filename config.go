@@ -19,6 +19,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// ErrRefreshTokenRejected is wrapped by errors returned when the server rejects
+// the stored refresh token (e.g. invalid_grant); the user must log in again.
+var ErrRefreshTokenRejected = requestconfig.ErrRefreshTokenRejected
+
 // Config represents the structure of ~/.blaxel/config.yaml
 type Config struct {
 	Context    ContextConfig     `yaml:"context"`

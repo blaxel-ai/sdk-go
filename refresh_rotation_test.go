@@ -19,7 +19,6 @@ import (
 	"time"
 
 	blaxel "github.com/blaxel-ai/sdk-go"
-	"github.com/blaxel-ai/sdk-go/internal/requestconfig"
 	"github.com/blaxel-ai/sdk-go/option"
 )
 
@@ -351,10 +350,10 @@ func TestRefresh_rejectedTokenIsNotAuthenticatedAndNotRetried(t *testing.T) {
 	err1 := client.Get(context.Background(), "ping", nil, nil)
 	err2 := client.Get(context.Background(), "ping", nil, nil)
 
-	if !errors.Is(err1, requestconfig.ErrRefreshTokenRejected) {
+	if !errors.Is(err1, blaxel.ErrRefreshTokenRejected) {
 		t.Fatalf("first error = %v, want ErrRefreshTokenRejected", err1)
 	}
-	if !errors.Is(err2, requestconfig.ErrRefreshTokenRejected) {
+	if !errors.Is(err2, blaxel.ErrRefreshTokenRejected) {
 		t.Fatalf("second error = %v, want ErrRefreshTokenRejected", err2)
 	}
 	if got := ts.redeemed("revoked-rt"); got != 1 {
