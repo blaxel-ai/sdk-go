@@ -48,4 +48,4 @@ jobs:
         run: go test . -run '^(TestProcess|TestWatchStream)' -race -count=1
 
       - name: Run token refresh regression tests
-        run: go test . ./internal/requestconfig -run '^(TestRotatingRefresh|TestNonRotatingRefresh|TestRefresh|TestClientCredentialsExpiry|TestValidToken)' -race -count=1
+        run: go test . ./internal/requestconfig -run '^(TestRotatingRefresh|TestNonRotatingRefresh|TestRefresh|TestConfigWrites|TestClientCredentialsExpiry|TestValidToken)' -race -count=1

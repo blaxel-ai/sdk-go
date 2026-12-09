@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/blaxel-ai/sdk-go/internal/filelock"
 	"github.com/blaxel-ai/sdk-go/internal/requestconfig"
@@ -122,32 +124,52 @@ func (c Credentials) AuthHeaders(ctx context.Context, workspace string) (map[str
 }
 
 // LoadConfig loads the configuration from ~/.blaxel/config.yaml
+// Invalid YAML is returned as an empty config, not an error.
 func LoadConfig() (Config, error) {
-	config := Config{}
-	configPath, err := configFilePath()
-	if err != nil {
-		return config, err
-	}
-
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		// If file doesn't exist, return empty config (not an error)
-		if os.IsNotExist(err) {
-			return config, nil
-		}
-		return config, err
-	}
-
-	if err := yaml.Unmarshal(data, &config); err != nil {
-		// Invalid YAML, return empty config
+	config, err := readConfig()
+	if errors.Is(err, errConfigUnparsable) {
 		return Config{}, nil
 	}
-	for _, ws := range config.Workspaces {
-		requestconfig.OAuth2RefreshCache.NoteStoredRefreshToken(ws.Name, ws.Credentials.RefreshToken)
-	}
-
-	return config, nil
+	return config, err
 }
+
+var errConfigUnparsable = errors.New("cannot parse ~/.blaxel/config.yaml")
+
+// readConfig is LoadConfig that reports invalid YAML as errConfigUnparsable.
+// Writers that skip the lock (older CLIs) rewrite in place, so a torn read is retried.
+func readConfig() (Config, error) {
+	configPath, err := configFilePath()
+	if err != nil {
+		return Config{}, err
+	}
+	for attempt := 0; ; attempt++ {
+		data, err := os.ReadFile(configPath)
+		if os.IsNotExist(err) {
+			return Config{}, nil
+		}
+		if err != nil {
+			return Config{}, err
+		}
+		var config Config
+		parseErr := yaml.Unmarshal(data, &config)
+		empty := len(bytes.TrimSpace(data)) == 0
+		if parseErr == nil && !empty {
+			for _, ws := range config.Workspaces {
+				requestconfig.OAuth2RefreshCache.NoteStoredRefreshToken(ws.Name, ws.Credentials.RefreshToken)
+			}
+			return config, nil
+		}
+		if attempt == configReadAttempts {
+			if parseErr != nil {
+				return Config{}, errConfigUnparsable
+			}
+			return Config{}, nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+const configReadAttempts = 10
 
 // LoadCredentials loads credentials for a specific workspace
 func LoadCredentials(workspaceName string) (Credentials, error) {
@@ -238,7 +260,7 @@ func lockConfig() func() {
 	if err != nil {
 		return func() {}
 	}
-	if err := os.MkdirAll(filepath.Dir(configPath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(configPath), 0700); err != nil {
 		return func() {}
 	}
 	release, _ := filelock.Acquire(configPath + ".lock")
@@ -246,14 +268,14 @@ func lockConfig() func() {
 }
 
 // updateConfig re-reads the config, applies mutate and writes it back, all
-// under the config lock.
+// under the config lock. A config that cannot be parsed is left untouched.
 func updateConfig(mutate func(*Config)) error {
 	release := lockConfig()
 	defer release()
 
-	config, err := LoadConfig()
+	config, err := readConfig()
 	if err != nil {
-		config = Config{Workspaces: []WorkspaceConfig{}}
+		return err
 	}
 	mutate(&config)
 	return WriteConfig(config)
@@ -265,22 +287,27 @@ type configCredentialStore struct{}
 
 func (configCredentialStore) Lock() func() { return lockConfig() }
 
-func (configCredentialStore) Load(workspace string) (requestconfig.StoredTokens, bool) {
-	config, err := LoadConfig()
+func (configCredentialStore) Load(workspace string) (requestconfig.StoredTokens, bool, error) {
+	config, err := readConfig()
 	if err != nil {
-		return requestconfig.StoredTokens{}, false
+		return requestconfig.StoredTokens{}, false, err
 	}
 	for _, ws := range config.Workspaces {
 		if ws.Name == workspace {
 			c := ws.Credentials
-			return requestconfig.StoredTokens{AccessToken: c.AccessToken, RefreshToken: c.RefreshToken, ExpiresIn: c.ExpiresIn}, true
+			return requestconfig.StoredTokens{AccessToken: c.AccessToken, RefreshToken: c.RefreshToken, ExpiresIn: c.ExpiresIn}, true, nil
 		}
 	}
-	return requestconfig.StoredTokens{}, false
+	return requestconfig.StoredTokens{}, false, nil
 }
 
-func (configCredentialStore) Save(workspace string, tokens requestconfig.StoredTokens) error {
-	config, err := LoadConfig()
+var (
+	errWorkspaceGone = errors.New("workspace is no longer in the config")
+	errLoginChanged  = errors.New("the stored login changed while refreshing")
+)
+
+func (configCredentialStore) Save(workspace, expectedRefreshToken string, tokens requestconfig.StoredTokens) error {
+	config, err := readConfig()
 	if err != nil {
 		return err
 	}
@@ -288,17 +315,22 @@ func (configCredentialStore) Save(workspace string, tokens requestconfig.StoredT
 		if ws.Name != workspace {
 			continue
 		}
-		config.Workspaces[i].Credentials.AccessToken = tokens.AccessToken
+		creds := &config.Workspaces[i].Credentials
+		// Another login (or an unlocked writer) replaced this one: never overwrite it.
+		if creds.RefreshToken != expectedRefreshToken {
+			return errLoginChanged
+		}
+		creds.AccessToken = tokens.AccessToken
 		if tokens.RefreshToken != "" {
-			config.Workspaces[i].Credentials.RefreshToken = tokens.RefreshToken
+			creds.RefreshToken = tokens.RefreshToken
 		}
 		if tokens.ExpiresIn > 0 {
-			config.Workspaces[i].Credentials.ExpiresIn = tokens.ExpiresIn
+			creds.ExpiresIn = tokens.ExpiresIn
 		}
 		return WriteConfig(config)
 	}
-	// The workspace was removed (e.g. logout) since we read it: don't recreate it.
-	return nil
+	// Don't recreate a workspace that was removed (e.g. logout) since we read it.
+	return errWorkspaceGone
 }
 
 // WriteConfig writes the config to file
@@ -310,7 +342,7 @@ func WriteConfig(config Config) error {
 	configPath := filepath.Join(home, ".blaxel")
 
 	// Ensure directory exists
-	if err := os.MkdirAll(configPath, 0755); err != nil {
+	if err := os.MkdirAll(configPath, 0700); err != nil {
 		return err
 	}
 

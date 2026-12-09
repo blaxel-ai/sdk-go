@@ -30,6 +30,9 @@ type tokenServer struct {
 	// soonExpiring issues access tokens already inside the SDK's refresh window,
 	// so every request triggers another refresh.
 	soonExpiring bool
+	// onRedeem runs while a refresh token is being redeemed, i.e. while the
+	// client holds the config lock, to simulate a concurrent unlocked writer.
+	onRedeem func(refreshToken string)
 
 	mu          sync.Mutex
 	successor   map[string]string // redeemed refresh token -> successor
@@ -62,6 +65,10 @@ func (ts *tokenServer) handle(w http.ResponseWriter, r *http.Request) {
 
 	// Hold the token endpoint briefly so concurrent clients really overlap.
 	time.Sleep(100 * time.Millisecond)
+
+	if ts.onRedeem != nil {
+		ts.onRedeem(rt)
+	}
 
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -421,5 +428,103 @@ func TestRotatingRefresh_failedWriteBackKeepsRotatedTokenInMemory(t *testing.T) 
 	}
 	if got := storedRefreshToken(t, "ws-readonly"); got != "rt-2" {
 		t.Fatalf("config refresh_token = %q, want %q", got, "rt-2")
+	}
+}
+
+func configFile(home string) string { return filepath.Join(home, ".blaxel", "config.yaml") }
+
+func TestConfigWrites_leaveUnparsableConfigUntouched(t *testing.T) {
+	home := writeHomeConfig(t, "ws-corrupt", expiredJWT(), "rt-corrupt")
+	corrupt := []byte("workspaces: [unterminated\n")
+	if err := os.WriteFile(configFile(home), corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := blaxel.SetCurrentWorkspace("other")
+	blaxel.SetTracking(true)
+
+	if err == nil {
+		t.Fatal("SetCurrentWorkspace on an unparsable config returned nil, want an error")
+	}
+	after, _ := os.ReadFile(configFile(home))
+	if string(after) != "workspaces: [unterminated\n" {
+		t.Fatalf("config was rewritten:\n%s", after)
+	}
+}
+
+func TestRefresh_unreadableConfigFailsWithoutRedeeming(t *testing.T) {
+	ts := newTokenServer(t, true)
+	home := writeHomeConfig(t, "ws-unreadable", expiredJWT(), "rt-unreadable")
+	client, err := blaxel.NewClientFromConfig("ws-unreadable", option.WithBaseURL(ts.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configFile(home), []byte("workspaces: [unterminated\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	err = client.Get(context.Background(), "ping", nil, nil)
+
+	if err == nil {
+		t.Fatal("request succeeded, want an error while the config cannot be read")
+	}
+	if got := ts.totalRedemptions(); got != 0 {
+		t.Fatalf("token endpoint called %d times, want 0", got)
+	}
+}
+
+func TestRotatingRefresh_doesNotOverwriteLoginReplacedDuringRefresh(t *testing.T) {
+	ts := newTokenServer(t, true)
+	writeHomeConfig(t, "ws-relogin", expiredJWT(), "rt-relogin-old")
+	ts.onRedeem = func(rt string) {
+		if rt != "rt-relogin-old" {
+			return
+		}
+		// A `bl login` that does not take the lock replaces the login mid-refresh.
+		config, _ := blaxel.LoadConfig()
+		config.Workspaces[0].Credentials.RefreshToken = "rt-relogin-new"
+		_ = blaxel.WriteConfig(config)
+	}
+
+	if err := callAPI("ws-relogin", ts.URL); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := storedRefreshToken(t, "ws-relogin"); got != "rt-relogin-new" {
+		t.Fatalf("config refresh_token = %q, want the new login %q", got, "rt-relogin-new")
+	}
+}
+
+func TestRotatingRefresh_failedSaveOnCorruptConfigDoesNotRedeemSpentToken(t *testing.T) {
+	ts := newTokenServer(t, true)
+	ts.soonExpiring = true
+	home := writeHomeConfig(t, "ws-torn", expiredJWT(), "rt-start-torn")
+	original, _ := os.ReadFile(configFile(home))
+	client, err := blaxel.NewClientFromConfig("ws-torn", option.WithBaseURL(ts.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.onRedeem = func(rt string) {
+		if rt == "rt-start-torn" {
+			_ = os.WriteFile(configFile(home), []byte("workspaces: [unterminated\n"), 0600)
+		}
+	}
+
+	if err := client.Get(context.Background(), "ping", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// An older writer restores the file it read before: it holds the spent token again.
+	if err := os.WriteFile(configFile(home), original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Get(context.Background(), "ping", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := ts.redeemed("rt-start-torn"); got != 1 {
+		t.Fatalf("spent refresh token redeemed %d times, want 1", got)
+	}
+	if got := ts.redeemed("rt-1"); got != 1 {
+		t.Fatalf("in-memory rotated token redeemed %d times, want 1", got)
 	}
 }

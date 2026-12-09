@@ -3,6 +3,7 @@
 package requestconfig
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -156,6 +157,9 @@ func (state *OAuth2State) authUrl(cfg *RequestConfig) (string, error) {
 	return authUrl.String(), nil
 }
 
+// refreshTimeout bounds one call to the token endpoint.
+const refreshTimeout = 15 * time.Second
+
 // ErrRefreshTokenRejected is returned (wrapped) when the token endpoint rejects
 // the refresh token (HTTP 400/401/403, e.g. invalid_grant). The user must log in again.
 var ErrRefreshTokenRejected = errors.New("refresh token rejected, please log in again")
@@ -173,11 +177,13 @@ type CredentialStore interface {
 	// Lock takes the cross-process lock and always returns a release func; if
 	// the lock cannot be taken in time the caller proceeds unlocked.
 	Lock() func()
-	// Load returns the tokens stored for workspace, or ok=false if none.
-	Load(workspace string) (tokens StoredTokens, ok bool)
-	// Save writes tokens for a workspace that already exists in the store.
-	// It is called with the lock held.
-	Save(workspace string, tokens StoredTokens) error
+	// Load returns the tokens stored for workspace, found=false if there are
+	// none, or an error if the store cannot be read.
+	Load(workspace string) (tokens StoredTokens, found bool, err error)
+	// Save writes tokens for a workspace whose stored refresh token is still
+	// expectedRefreshToken, and returns an error if it wrote nothing. It is
+	// called with the lock held.
+	Save(workspace, expectedRefreshToken string, tokens StoredTokens) error
 }
 
 // OAuth2RefreshState manages OAuth2 refresh token flow with automatic refresh.
@@ -329,19 +335,26 @@ func (state *OAuth2RefreshState) refresh(cfg *RequestConfig, info *oauth2Refresh
 	release := store.Lock()
 	defer release()
 
-	if state.adoptStored(store, cfg.Workspace, info) {
+	adopted, err := state.adoptStored(store, cfg.Workspace, info)
+	if err != nil {
+		// Redeeming without knowing what the store holds could spend a token
+		// another process already rotated, which revokes the login.
+		return fmt.Errorf("requestconfig: cannot read stored credentials: %w", err)
+	}
+	if adopted {
 		return nil
 	}
 	if info.rejected != nil {
 		return info.rejected
 	}
 
+	expected := info.lastSeenStored
 	expiresIn, err := state.redeem(cfg, info)
 	if err != nil {
 		return err
 	}
 	saved := StoredTokens{AccessToken: info.AccessToken, RefreshToken: info.RefreshToken, ExpiresIn: expiresIn}
-	if err := store.Save(cfg.Workspace, saved); err == nil {
+	if err := store.Save(cfg.Workspace, expected, saved); err == nil {
 		info.lastSeenStored = info.RefreshToken
 	}
 	return nil
@@ -349,10 +362,13 @@ func (state *OAuth2RefreshState) refresh(cfg *RequestConfig, info *oauth2Refresh
 
 // adoptStored takes tokens another process saved since we last looked. It
 // returns true when the adopted access token is fresh enough to skip refreshing.
-func (state *OAuth2RefreshState) adoptStored(store CredentialStore, workspace string, info *oauth2RefreshTokenInfo) bool {
-	stored, ok := store.Load(workspace)
-	if !ok || stored.RefreshToken == "" {
-		return false
+func (state *OAuth2RefreshState) adoptStored(store CredentialStore, workspace string, info *oauth2RefreshTokenInfo) (bool, error) {
+	stored, found, err := store.Load(workspace)
+	if err != nil {
+		return false, err
+	}
+	if !found || stored.RefreshToken == "" {
+		return false, nil
 	}
 	if stored.RefreshToken != info.lastSeenStored {
 		info.lastSeenStored = stored.RefreshToken
@@ -360,15 +376,15 @@ func (state *OAuth2RefreshState) adoptStored(store CredentialStore, workspace st
 		info.rejected = nil
 	}
 	if stored.RefreshToken != info.RefreshToken || stored.AccessToken == "" || stored.AccessToken == info.AccessToken {
-		return false
+		return false, nil
 	}
 	candidate := &oauth2RefreshTokenInfo{RefreshToken: stored.RefreshToken}
 	candidate.setAccessToken(stored.AccessToken, 0)
 	if candidate.ExpiresAt.IsZero() || needsRefresh(candidate) {
-		return false
+		return false, nil
 	}
 	info.setAccessToken(stored.AccessToken, 0)
-	return true
+	return true, nil
 }
 
 // needsRefresh checks if the token should be refreshed.
@@ -465,7 +481,14 @@ func (state *OAuth2RefreshState) redeem(cfg *RequestConfig, info *oauth2RefreshT
 		return 0, fmt.Errorf("requestconfig: failed to marshal refresh data: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(cfg.Context, http.MethodPost, authUrl.String(), strings.NewReader(string(jsonData)))
+	// Bounded well under the 30s stale-lock age: this runs holding the config lock.
+	ctx := cfg.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, authUrl.String(), strings.NewReader(string(jsonData)))
 	if err != nil {
 		return 0, fmt.Errorf("requestconfig: failed to create refresh request: %w", err)
 	}

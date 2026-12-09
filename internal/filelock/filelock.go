@@ -5,11 +5,12 @@
 //
 // The lock is a sibling file created with O_CREATE|O_EXCL (not flock, which
 // Node cannot take and which does not exclude O_EXCL holders). It holds
-// "<pid> <unix-ms>\n" and is released by unlinking it. A lock file older than
+// "<pid> <unix-ms> <random hex>\n" and is released by unlinking it. A lock file older than
 // StaleAfter is treated as abandoned and removed.
 package filelock
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,7 +29,9 @@ const (
 // directory is not writable): the caller then proceeds unlocked, which the
 // server's refresh-token grace window makes safe.
 func Acquire(path string) (release func(), ok bool) {
-	content := fmt.Sprintf("%d %d\n", os.Getpid(), time.Now().UnixMilli())
+	nonce := make([]byte, 8)
+	_, _ = rand.Read(nonce)
+	content := fmt.Sprintf("%d %d %x\n", os.Getpid(), time.Now().UnixMilli(), nonce)
 	deadline := time.Now().Add(WaitTimeout)
 	for {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
