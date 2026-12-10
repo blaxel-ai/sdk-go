@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/blaxel-ai/sdk-go/internal/filelock"
@@ -24,6 +25,32 @@ import (
 // ErrRefreshTokenRejected is wrapped by errors returned when the server rejects
 // the stored refresh token (e.g. invalid_grant); the user must log in again.
 var ErrRefreshTokenRejected = requestconfig.ErrRefreshTokenRejected
+
+var (
+	configTokenStoreMu       sync.Mutex
+	configTokenStoreDisabled bool
+)
+
+// DisableConfigTokenStore stops this process from saving rotated refresh
+// tokens to ~/.blaxel/config.yaml. After the call, a token refresh keeps the
+// new refresh token in memory only. It applies to all clients in the process,
+// including clients that already exist, and it cannot be undone.
+//
+// Warning: do not call this unless your program saves the rotated refresh
+// token to ~/.blaxel/config.yaml itself. The Blaxel CLI and all SDK programs
+// on the machine share one refresh token in that file, and the server issues a
+// new refresh token at each refresh. If your program refreshes and does not
+// save the new token, the file keeps a token that was already used. The next
+// program that uses the file (the bl CLI or another SDK program) sends that
+// used token. After a short grace period, the server treats this as token
+// reuse and revokes the full login. The user is then logged out in all
+// programs and must run "bl login" again.
+func DisableConfigTokenStore() {
+	configTokenStoreMu.Lock()
+	defer configTokenStoreMu.Unlock()
+	configTokenStoreDisabled = true
+	requestconfig.OAuth2RefreshCache.SetCredentialStore(nil)
+}
 
 // Config represents the structure of ~/.blaxel/config.yaml
 type Config struct {

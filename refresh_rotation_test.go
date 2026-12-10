@@ -188,6 +188,9 @@ func TestRefreshHelperProcess(t *testing.T) {
 	if os.Getenv("BL_TEST_REFRESH_HELPER") != "1" {
 		t.Skip("helper process only")
 	}
+	if os.Getenv("BL_TEST_DISABLE_STORE") == "1" {
+		blaxel.DisableConfigTokenStore()
+	}
 	if err := callAPI(os.Getenv("BL_TEST_WORKSPACE"), os.Getenv("BL_TEST_BASE_URL")); err != nil {
 		fmt.Fprintln(os.Stderr, "helper error:", err)
 		os.Exit(1)
@@ -230,6 +233,46 @@ func TestRotatingRefresh_twoProcessesRedeemOldTokenOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, ".blaxel", "config.yaml.lock")); !os.IsNotExist(err) {
 		t.Fatalf("lock file left behind (stat err = %v)", err)
+	}
+}
+
+// A caller that saves tokens itself under the config lock must be able to opt
+// out, so the SDK neither waits on that lock nor writes the file.
+func TestRotatingRefresh_disabledConfigStoreIgnoresLockAndFile(t *testing.T) {
+	ts := newTokenServer(t, true)
+	home := writeHomeConfig(t, "ws-optout", expiredJWT(), "rt-start-optout")
+	configPath := filepath.Join(home, ".blaxel", "config.yaml")
+	lockPath := configPath + ".lock"
+	if err := os.WriteFile(lockPath, []byte("1 0 caller\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRefreshHelperProcess$")
+	cmd.Env = append(os.Environ(),
+		"HOME="+home,
+		"BL_TEST_REFRESH_HELPER=1",
+		"BL_TEST_DISABLE_STORE=1",
+		"BL_TEST_WORKSPACE=ws-optout",
+		"BL_TEST_BASE_URL="+ts.URL,
+	)
+	start := time.Now()
+	out, err := cmd.CombinedOutput()
+	elapsed := time.Since(start)
+
+	if err != nil {
+		t.Fatalf("process failed: %v\n%s", err, out)
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("refresh took %v; it waited on the config lock", elapsed)
+	}
+	if got := ts.redeemed("rt-start-optout"); got != 1 {
+		t.Fatalf("refresh token redeemed %d times, want 1", got)
+	}
+	if got := storedRefreshToken(t, "ws-optout"); got != "rt-start-optout" {
+		t.Fatalf("config refresh_token = %q, want it unchanged", got)
+	}
+	if lock, _ := os.ReadFile(lockPath); string(lock) != "1 0 caller\n" {
+		t.Fatalf("caller's lock file changed: %q", lock)
 	}
 }
 

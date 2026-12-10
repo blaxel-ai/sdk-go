@@ -300,6 +300,11 @@ func NewDefaultClient(opts ...option.RequestOption) (Client, error) {
 // setupOAuth2RefreshSaveCallback makes token refreshes re-read and persist
 // device-mode credentials through ~/.blaxel/config.yaml
 func setupOAuth2RefreshSaveCallback() {
+	configTokenStoreMu.Lock()
+	defer configTokenStoreMu.Unlock()
+	if configTokenStoreDisabled {
+		return
+	}
 	requestconfig.OAuth2RefreshCache.SetCredentialStore(configCredentialStore{})
 }
 
