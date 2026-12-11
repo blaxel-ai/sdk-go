@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/blaxel-ai/sdk-go/compare/v0.33.5...v0.34.0) (2026-12-04)
+
+
+### Features
+
+* **sandbox:** per-route standby option on the proxy config (ENG-6245) ([72b16c3](https://github.com/blaxel-ai/sdk-go/commit/72b16c395e80b74a1ea924a20f26e77d4a9b8d7d))
+
 ## [0.33.5](https://github.com/blaxel-ai/sdk-go/compare/v0.33.4...v0.33.5) (2026-12-03)
 
 

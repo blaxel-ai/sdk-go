@@ -297,21 +297,15 @@ func NewDefaultClient(opts ...option.RequestOption) (Client, error) {
 	return client, nil
 }
 
-// setupOAuth2RefreshSaveCallback configures the OAuth2 refresh state to save
-// credentials after a token refresh
+// setupOAuth2RefreshSaveCallback makes token refreshes re-read and persist
+// device-mode credentials through ~/.blaxel/config.yaml
 func setupOAuth2RefreshSaveCallback() {
-	requestconfig.OAuth2RefreshCache.SetSaveCallback(func(workspace string, accessToken string, refreshToken string, expiresIn int) error {
-		// Load existing credentials to preserve other fields
-		creds, _ := LoadCredentials(workspace)
-		creds.AccessToken = accessToken
-		if refreshToken != "" {
-			creds.RefreshToken = refreshToken
-		}
-		if expiresIn > 0 {
-			creds.ExpiresIn = expiresIn
-		}
-		return SaveCredentials(workspace, creds)
-	})
+	configTokenStoreMu.Lock()
+	defer configTokenStoreMu.Unlock()
+	if configTokenStoreDisabled {
+		return
+	}
+	requestconfig.OAuth2RefreshCache.SetCredentialStore(configCredentialStore{})
 }
 
 // NewClientFromConfig creates a client using credentials from ~/.blaxel/config.yaml
