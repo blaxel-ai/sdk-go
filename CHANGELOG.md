@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.35.0](https://github.com/blaxel-ai/sdk-go/compare/v0.34.0...v0.35.0) (2026-12-11)
+
+
+### Features
+
+* **auth:** add DisableConfigTokenStore opt-out (ENG-35116) ([c61c8a2](https://github.com/blaxel-ai/sdk-go/commit/c61c8a28a37ba78abe4707839a700b913a7bfc5c))
+* **auth:** export ErrRefreshTokenRejected ([fb3f791](https://github.com/blaxel-ai/sdk-go/commit/fb3f791f50de02fb1cd7f11d54af79000f1b0519))
+
+
+### Bug Fixes
+
+* **auth:** address review on refresh-token rotation (ENG-35116) ([b0b0bd3](https://github.com/blaxel-ai/sdk-go/commit/b0b0bd37bdca95cdc2133d14f6b5683ae217857e))
+* **auth:** persist rotated refresh tokens under a shared config lock (ENG-35116) ([f95af02](https://github.com/blaxel-ai/sdk-go/commit/f95af02047863d5d051d4a0d9e94e615e2a88564))
+* **auth:** survive refresh-token rotation (ENG-35116) ([91e9703](https://github.com/blaxel-ai/sdk-go/commit/91e9703353d845bc642e912e73f1fd627d06faf1))
+
 ## [0.34.0](https://github.com/blaxel-ai/sdk-go/compare/v0.33.5...v0.34.0) (2026-12-04)
 
 
