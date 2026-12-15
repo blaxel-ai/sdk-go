@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/blaxel-ai/sdk-go/internal/apiwarning"
 	"io"
 	"math"
 	"math/rand"
@@ -476,6 +477,7 @@ func (cfg *RequestConfig) Execute() (err error) {
 		}
 
 		res, err = handler(req)
+		apiwarning.Report(res)
 		if ctx != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
