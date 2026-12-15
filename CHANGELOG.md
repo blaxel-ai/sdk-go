@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/blaxel-ai/sdk-go/compare/v0.35.0...v0.36.0) (2026-12-15)
+
+
+### Features
+
+* **fork:** propagate labels and return URL on sandbox and snapshot forks ([043df7b](https://github.com/blaxel-ai/sdk-go/commit/043df7b8369ce4b223db2a714ceaa3f40683d718))
+
 ## [0.35.0](https://github.com/blaxel-ai/sdk-go/compare/v0.34.0...v0.35.0) (2026-12-11)
 
 
