@@ -49,3 +49,6 @@ jobs:
 
       - name: Run token refresh regression tests
         run: go test . ./internal/requestconfig -run '^(TestRotatingRefresh|TestNonRotatingRefresh|TestRefresh|TestConfigWrites|TestClientCredentialsExpiry|TestValidToken)' -race -count=1
+
+      - name: Run MCP client regression tests
+        run: go test ./lib/mcp -run '^(TestHTTPStreamClientDropsAuthHeadersOnCrossOriginRedirect|TestHeaderTransportOnlyAddsHeadersForOrigin)$' -race -count=1
