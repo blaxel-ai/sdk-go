@@ -95,6 +95,18 @@ func TestHeaderTransportOnlyAddsHeadersForOrigin(t *testing.T) {
 	}
 }
 
+func TestOriginOfDoesNotFoldUnicodeHostnames(t *testing.T) {
+	ascii, _ := url.Parse("https://key.example/mcp")
+	kelvin, _ := url.Parse("https://\u212Aey.example/mcp")
+	if originOf(ascii) == originOf(kelvin) {
+		t.Fatalf("%q and %q must not be treated as the same origin", ascii.Host, kelvin.Host)
+	}
+	upper, _ := url.Parse("https://KEY.example/mcp")
+	if originOf(ascii) != originOf(upper) {
+		t.Fatal("ASCII hostnames must compare case-insensitively")
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

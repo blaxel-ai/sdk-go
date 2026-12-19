@@ -52,7 +52,20 @@ func originOf(u *url.URL) string {
 			port = "80"
 		}
 	}
-	return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	return scheme + "://" + net.JoinHostPort(asciiLower(u.Hostname()), port)
+}
+
+// asciiLower lowercases only ASCII letters. strings.ToLower would also fold
+// non-ASCII characters (for example the Kelvin sign U+212A to "k"), making
+// distinct DNS names compare equal.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
