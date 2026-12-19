@@ -3,7 +3,9 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -27,19 +29,40 @@ type MCPClient struct {
 	authHeaders map[string]string
 }
 
-// headerTransport adds headers to HTTP requests
+// headerTransport adds headers to HTTP requests sent to origin. Requests to
+// any other origin (for example a redirect returned by the MCP server) get no
+// headers, so the caller's credentials never leave the server they were meant
+// for.
 type headerTransport struct {
 	base    http.RoundTripper
 	headers map[string]string
+	origin  string
+}
+
+// originOf returns the scheme, lowercased host and port of u, with the
+// scheme's default port filled in, so equivalent URLs compare equal.
+func originOf(u *url.URL) string {
+	scheme := strings.ToLower(u.Scheme)
+	port := u.Port()
+	if port == "" {
+		switch scheme {
+		case "https", "wss":
+			port = "443"
+		case "http", "ws":
+			port = "80"
+		}
+	}
+	return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 func (t *headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// Clone the request to avoid modifying the original
 	req = req.Clone(req.Context())
 
-	// Add headers
-	for key, value := range t.headers {
-		req.Header.Set(key, value)
+	if originOf(req.URL) == t.origin {
+		for key, value := range t.headers {
+			req.Header.Set(key, value)
+		}
 	}
 
 	// Always include Accept header for SSE/streaming
@@ -121,17 +144,23 @@ func createWebSocketClient(ctx context.Context, serverURL string, authHeaders ma
 }
 
 func createHTTPStreamClient(ctx context.Context, serverURL string, authHeaders map[string]string) (*MCPClient, error) {
+	// Ensure URL ends with /mcp for HTTP stream
+	if !strings.HasSuffix(serverURL, "/mcp") {
+		serverURL = serverURL + "/mcp"
+	}
+
+	endpoint, err := url.Parse(serverURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid MCP server URL: %w", err)
+	}
+
 	// Create HTTP client with headers
 	httpClient := &http.Client{
 		Transport: &headerTransport{
 			base:    http.DefaultTransport,
 			headers: authHeaders,
+			origin:  originOf(endpoint),
 		},
-	}
-
-	// Ensure URL ends with /mcp for HTTP stream
-	if !strings.HasSuffix(serverURL, "/mcp") {
-		serverURL = serverURL + "/mcp"
 	}
 
 	// Create transport
