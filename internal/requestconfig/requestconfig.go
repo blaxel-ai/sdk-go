@@ -231,6 +231,13 @@ type RequestConfig struct {
 	OAuth2State *OAuth2State
 	// OAuth2RefreshState holds the OAuth2 refresh token state for automatic refresh
 	OAuth2RefreshState *OAuth2RefreshState
+	// AuthBaseURL is the Blaxel API base URL that OAuth token requests are sent
+	// to. WithBaseURL sets it; WithResourceBaseURL does not, so a request rebased
+	// onto a sandbox or resource URL never sends client credentials or refresh
+	// tokens there.
+	AuthBaseURL *url.URL
+	// resourceBaseURL is true when BaseURL was set by WithResourceBaseURL.
+	resourceBaseURL bool
 	// If ResponseBodyInto not nil, then we will attempt to deserialize into
 	// ResponseBodyInto. If Destination is a []byte, then it will return the body as
 	// is.
@@ -635,6 +642,9 @@ func (cfg *RequestConfig) Clone(ctx context.Context) *RequestConfig {
 		APIKey:         cfg.APIKey,
 		ClientID:       cfg.ClientID,
 		ClientSecret:   cfg.ClientSecret,
+
+		AuthBaseURL:     cfg.AuthBaseURL,
+		resourceBaseURL: cfg.resourceBaseURL,
 	}
 
 	return new
@@ -743,6 +753,40 @@ func PreRequestOptions(opts ...RequestOption) (RequestConfig, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// WithResourceBaseURL returns a RequestOption that sends the request to a
+// sandbox or resource URL. Unlike WithBaseURL it leaves AuthBaseURL unchanged,
+// so OAuth token requests still go to the Blaxel API.
+func WithResourceBaseURL(base string) RequestOption {
+	u, err := url.Parse(base)
+	if err == nil && u.Path != "" && !strings.HasSuffix(u.Path, "/") {
+		u.Path += "/"
+	}
+	return RequestOptionFunc(func(r *RequestConfig) error {
+		if err != nil {
+			return fmt.Errorf("requestconfig: WithResourceBaseURL failed to parse url %s", err)
+		}
+		r.BaseURL = u
+		r.resourceBaseURL = true
+		return nil
+	})
+}
+
+// tokenURL returns the OAuth token endpoint, resolved against the Blaxel API
+// base URL and never against a sandbox or resource URL.
+func (cfg *RequestConfig) tokenURL(path string) (*url.URL, error) {
+	base := cfg.AuthBaseURL
+	if base == nil {
+		base = cfg.DefaultBaseURL
+	}
+	if base == nil && !cfg.resourceBaseURL {
+		base = cfg.BaseURL
+	}
+	if base == nil {
+		return nil, fmt.Errorf("requestconfig: no API base URL set for the OAuth2 token request")
+	}
+	return base.Parse(strings.TrimLeft(path, "/"))
 }
 
 // WithDefaultBaseURL returns a RequestOption that sets the client's default Base URL.
