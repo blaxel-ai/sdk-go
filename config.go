@@ -46,6 +46,9 @@ type Credentials struct {
 	ExpiresIn         int    `yaml:"expires_in"`
 	DeviceCode        string `yaml:"device_code"`
 	ClientCredentials string `yaml:"client_credentials"`
+	// BasetenAccessToken is the 10-minute token bl login returns for member
+	// changes on Baseten-synced accounts. A refresh keeps it as stored.
+	BasetenAccessToken string `yaml:"baseten_access_token"`
 }
 
 // IsValid returns true if any credential is set
@@ -274,6 +277,9 @@ func WriteConfig(config Config) error {
 		}
 		if ws.Credentials.ClientCredentials != "" {
 			buf.WriteString(fmt.Sprintf("    client_credentials: \"%s\"\n", ws.Credentials.ClientCredentials))
+		}
+		if ws.Credentials.BasetenAccessToken != "" {
+			buf.WriteString(fmt.Sprintf("    baseten_access_token: %s\n", ws.Credentials.BasetenAccessToken))
 		}
 		if ws.Env != "" {
 			buf.WriteString(fmt.Sprintf("  env: \"%s\"\n", ws.Env))
