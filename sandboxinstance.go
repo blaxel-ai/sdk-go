@@ -2104,7 +2104,7 @@ func newSandboxInstance(sandbox *Sandbox, sandboxService *SandboxService, opts [
 	// base URL that may already be in opts (from the parent client)
 	sandboxOpts := opts
 	if sandbox.Metadata.URL != "" {
-		sandboxOpts = append(opts, option.WithBaseURL(sandbox.Metadata.URL))
+		sandboxOpts = append(opts, requestconfig.WithResourceBaseURL(sandbox.Metadata.URL))
 	}
 
 	processService := NewSandboxProcessService(sandboxOpts...)
