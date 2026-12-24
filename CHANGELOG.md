@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.36.0](https://github.com/blaxel-ai/sdk-go/compare/v0.35.0...v0.36.0) (2026-12-24)
+
+
+### Features
+
+* **auth:** add DisableConfigTokenStore opt-out (ENG-35116) ([c61c8a2](https://github.com/blaxel-ai/sdk-go/commit/c61c8a28a37ba78abe4707839a700b913a7bfc5c))
+* **auth:** export ErrRefreshTokenRejected ([fb3f791](https://github.com/blaxel-ai/sdk-go/commit/fb3f791f50de02fb1cd7f11d54af79000f1b0519))
+* **fork:** propagate labels and return URL on sandbox and snapshot forks ([043df7b](https://github.com/blaxel-ai/sdk-go/commit/043df7b8369ce4b223db2a714ceaa3f40683d718))
+* report server Warning headers to users (ENG-35116) ([e0a5708](https://github.com/blaxel-ai/sdk-go/commit/e0a57086ab5ddf9896de1855deddeb42be1ea8db))
+* report server Warning headers to users (ENG-35116) ([82aaa73](https://github.com/blaxel-ai/sdk-go/commit/82aaa7344422ccbd3a344bfe4ee473e8fab31400))
+* **sandbox:** per-route standby option on the proxy config (ENG-6245) ([72b16c3](https://github.com/blaxel-ai/sdk-go/commit/72b16c395e80b74a1ea924a20f26e77d4a9b8d7d))
+* **sandbox:** return DEPLOYMENT_FAILED as a typed error when a sandbox fails after a 202 ([63cb0a3](https://github.com/blaxel-ai/sdk-go/commit/63cb0a30e1257d4e405b49f77ba76e1e7397bd0f))
+
+
+### Bug Fixes
+
+* **auth:** address review on refresh-token rotation (ENG-35116) ([b0b0bd3](https://github.com/blaxel-ai/sdk-go/commit/b0b0bd37bdca95cdc2133d14f6b5683ae217857e))
+* **auth:** persist rotated refresh tokens under a shared config lock (ENG-35116) ([f95af02](https://github.com/blaxel-ai/sdk-go/commit/f95af02047863d5d051d4a0d9e94e615e2a88564))
+* **auth:** send OAuth token requests to the Blaxel API, not sandbox or resource URLs ([0056051](https://github.com/blaxel-ai/sdk-go/commit/0056051e7a47db05cd7f4e922252386fce0a5a74))
+* **auth:** send OAuth token requests to the Blaxel API, not sandbox or resource URLs ([bf065eb](https://github.com/blaxel-ai/sdk-go/commit/bf065ebd2ab4aa9430320b3dd3d618f35ff19ffb))
+* **auth:** survive refresh-token rotation (ENG-35116) ([91e9703](https://github.com/blaxel-ai/sdk-go/commit/91e9703353d845bc642e912e73f1fd627d06faf1))
+* build again after the Get query params were removed ([0601141](https://github.com/blaxel-ai/sdk-go/commit/060114179bf4a3e40d609c7207f8346b6deeca49))
+* build again after the Get query params were removed ([34740c5](https://github.com/blaxel-ai/sdk-go/commit/34740c52d7217c177fe32a8237d504664b293837))
+* **core:** send credential in standard Authorization header ([e25849d](https://github.com/blaxel-ai/sdk-go/commit/e25849d9cabd119ec383a060d5d67ce17880985f))
+* **core:** send credential in standard Authorization header ([1a3485a](https://github.com/blaxel-ai/sdk-go/commit/1a3485ae49aec79cfc3f8205c29ba43fde806709))
+* **mcp:** compare origin hostnames with ASCII-only case folding ([20e14bf](https://github.com/blaxel-ai/sdk-go/commit/20e14bf787c93576ca54fc6a7694eec10f775aae))
+* **mcp:** only send auth headers to the MCP server's origin ([e1b6de8](https://github.com/blaxel-ai/sdk-go/commit/e1b6de84230f373b7155cf9ba3a3edfecf984f55))
+* **sandbox:** tell a create conflict by its status code in NewInstanceIfNotExists ([f90e175](https://github.com/blaxel-ai/sdk-go/commit/f90e1756380d33292b59a9ec92d468fc0d06aac7))
+* **sandbox:** wait for the sandbox when the create answers 202 ([b02f64a](https://github.com/blaxel-ai/sdk-go/commit/b02f64adf18fa424ae42dacb145799ced218d66d))
+* **sandbox:** wait for the sandbox when the create answers 202 ([24536ec](https://github.com/blaxel-ai/sdk-go/commit/24536ec9a285c7f13d86c42fdcf8500373d1be14))
+
+
+### Chores
+
+* merge main into oauth token endpoint fix ([db75928](https://github.com/blaxel-ai/sdk-go/commit/db759286317bc0dbf68aa34318f5fef2fa4d07dd))
+
 ## [0.35.0](https://github.com/blaxel-ai/sdk-go/compare/v0.34.0...v0.35.0) (2026-12-11)
 
 
