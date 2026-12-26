@@ -66,6 +66,7 @@ func TestSandboxNewWithOptionalParams(t *testing.T) {
 						AllowedDomains:   []string{"string"},
 						Bypass:           []string{"string"},
 						ForbiddenDomains: []string{"string"},
+						Name:             blaxel.String("payments"),
 						Routing: []blaxel.SandboxNetworkProxyRoutingParam{{
 							Body: map[string]string{
 								"0":  "{",
@@ -331,6 +332,7 @@ func TestSandboxUpdateWithOptionalParams(t *testing.T) {
 							AllowedDomains:   []string{"string"},
 							Bypass:           []string{"string"},
 							ForbiddenDomains: []string{"string"},
+							Name:             blaxel.String("payments"),
 							Routing: []blaxel.SandboxNetworkProxyRoutingParam{{
 								Body: map[string]string{
 									"0":  "{",
