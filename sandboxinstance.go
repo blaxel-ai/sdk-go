@@ -802,7 +802,8 @@ func (r *SandboxService) UpdateInstanceMetadata(ctx context.Context, sandboxName
 // does not open; call them on a sandbox from [SandboxService.GetInstance]
 // with an API key instead. The instance stops working when the session
 // token expires. opts are added to every request; the options of the client
-// are not used.
+// are not used, so the instance uses the SDK's default HTTP client (which does
+// not follow redirects) unless opts set one with [option.WithHTTPClient].
 //
 // Example:
 //
@@ -829,8 +830,11 @@ func (r *SandboxService) FromSession(session SessionWithToken, opts ...option.Re
 		},
 	}
 
-	// Add session headers to the options
+	// The client's options are not used, so apply the no-redirect default
+	// client here: http.DefaultClient would follow a sandbox's 3xx and re-send
+	// the session token and request body to the redirect target.
 	sessionOpts := append([]option.RequestOption{
+		option.WithHTTPClient(defaultHTTPClient()),
 		option.WithHeader("X-Blaxel-Preview-Token", session.Token),
 	}, opts...)
 
