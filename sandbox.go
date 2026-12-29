@@ -1129,8 +1129,9 @@ type SandboxRuntime struct {
 	// Sandbox image to use. Can be a public Blaxel image (e.g.,
 	// blaxel/base-image:latest) or a custom template image built with 'bl deploy'.
 	Image string `json:"image"`
-	// Memory allocation in megabytes. Also determines CPU allocation (CPU cores =
-	// memory in MB / 2048, e.g., 4096MB = 2 CPUs).
+	// Memory allocation in megabytes. CPU is allocated from the selected memory
+	// allocation and is not charged separately (e.g., 8192 MB = 4 CPU cores, 16384 MB
+	// = 6 CPU cores).
 	Memory int64 `json:"memory"`
 	// Set of ports for a resource
 	Ports []Port `json:"ports"`
@@ -1197,8 +1198,9 @@ type SandboxRuntimeParam struct {
 	// Sandbox image to use. Can be a public Blaxel image (e.g.,
 	// blaxel/base-image:latest) or a custom template image built with 'bl deploy'.
 	Image param.Opt[string] `json:"image,omitzero"`
-	// Memory allocation in megabytes. Also determines CPU allocation (CPU cores =
-	// memory in MB / 2048, e.g., 4096MB = 2 CPUs).
+	// Memory allocation in megabytes. CPU is allocated from the selected memory
+	// allocation and is not charged separately (e.g., 8192 MB = 4 CPU cores, 16384 MB
+	// = 6 CPU cores).
 	Memory param.Opt[int64] `json:"memory,omitzero"`
 	// Seconds the sandbox gets after a SIGUSR2 to prepare before it goes to standby
 	// (scale to zero). The workload can say it is done earlier by writing to
