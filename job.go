@@ -651,8 +651,9 @@ type JobRuntime struct {
 	Image string `json:"image"`
 	// Number of automatic retry attempts for failed tasks before marking as failed
 	MaxRetries int64 `json:"maxRetries"`
-	// Memory allocation in megabytes. Also determines CPU allocation (CPU cores =
-	// memory in MB / 2048, e.g., 4096MB = 2 CPUs).
+	// Memory allocation in megabytes. CPU is allocated from the selected memory
+	// allocation and is not charged separately (by default, 8192 MB = 4 CPU cores and
+	// 16384 MB = 6 CPU cores).
 	Memory int64 `json:"memory"`
 	// Set of ports for a resource
 	Ports []Port `json:"ports"`
@@ -708,8 +709,9 @@ type JobRuntimeParam struct {
 	Image param.Opt[string] `json:"image,omitzero"`
 	// Number of automatic retry attempts for failed tasks before marking as failed
 	MaxRetries param.Opt[int64] `json:"maxRetries,omitzero"`
-	// Memory allocation in megabytes. Also determines CPU allocation (CPU cores =
-	// memory in MB / 2048, e.g., 4096MB = 2 CPUs).
+	// Memory allocation in megabytes. CPU is allocated from the selected memory
+	// allocation and is not charged separately (by default, 8192 MB = 4 CPU cores and
+	// 16384 MB = 6 CPU cores).
 	Memory param.Opt[int64] `json:"memory,omitzero"`
 	// Maximum execution time in seconds before a task is terminated
 	Timeout param.Opt[int64] `json:"timeout,omitzero"`
