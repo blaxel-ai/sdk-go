@@ -39,6 +39,32 @@ func Report(res *http.Response) {
 	}
 }
 
+// Pending holds warnings to report later. Code that holds a lock while it calls
+// the API collects them with Add and reports them with Flush once it has
+// released the lock: a handler may call the API, which can need that lock.
+type Pending struct {
+	texts []string
+}
+
+// Add keeps the code-299 warnings of res. It accepts a nil response.
+func (p *Pending) Add(res *http.Response) {
+	if res == nil {
+		return
+	}
+	for _, value := range res.Header.Values("Warning") {
+		p.texts = append(p.texts, parse(value)...)
+	}
+}
+
+// Flush reports the kept warnings, each new text once per process, and empties p.
+func (p *Pending) Flush() {
+	texts := p.texts
+	p.texts = nil
+	for _, text := range texts {
+		emit(text)
+	}
+}
+
 func emit(text string) {
 	mu.Lock()
 	if _, dup := seen[text]; dup {
