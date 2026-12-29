@@ -146,7 +146,9 @@ type AppRevision struct {
 	CreatedBy string `json:"createdBy"`
 	// Environment variables for this revision
 	Envs []shared.Env `json:"envs"`
-	// Memory allocation in megabytes. Determines CPU allocation (CPU = memory / 2048).
+	// Memory allocation in megabytes. CPU is allocated from the selected memory
+	// allocation and is not charged separately (e.g., 8192 MB = 4 CPU cores, 16384 MB
+	// = 6 CPU cores).
 	Memory int64 `json:"memory"`
 	// Port the application listens on for this revision (default uses spec-level port
 	// or 8080)
@@ -196,7 +198,9 @@ type AppRevisionParam struct {
 	CreatedAt param.Opt[string] `json:"createdAt,omitzero"`
 	// Who created this revision
 	CreatedBy param.Opt[string] `json:"createdBy,omitzero"`
-	// Memory allocation in megabytes. Determines CPU allocation (CPU = memory / 2048).
+	// Memory allocation in megabytes. CPU is allocated from the selected memory
+	// allocation and is not charged separately (e.g., 8192 MB = 4 CPU cores, 16384 MB
+	// = 6 CPU cores).
 	Memory param.Opt[int64] `json:"memory,omitzero"`
 	// Port the application listens on for this revision (default uses spec-level port
 	// or 8080)
@@ -420,8 +424,9 @@ type ApplicationSpec struct {
 	// set the compute here, exactly like agents and functions, and never craft
 	// revisions by hand.
 	Image string `json:"image"`
-	// Memory allocation in megabytes for the application (default 2048). Determines
-	// CPU allocation (CPU = memory / 2048).
+	// Memory allocation in megabytes for the application (default 2048). CPU is
+	// allocated from the selected memory allocation and is not charged separately
+	// (e.g., 8192 MB = 4 CPU cores, 16384 MB = 6 CPU cores).
 	Memory int64 `json:"memory"`
 	// Port the application listens on (default 8080)
 	Port int64 `json:"port"`
@@ -505,8 +510,9 @@ type ApplicationSpecParam struct {
 	// set the compute here, exactly like agents and functions, and never craft
 	// revisions by hand.
 	Image param.Opt[string] `json:"image,omitzero"`
-	// Memory allocation in megabytes for the application (default 2048). Determines
-	// CPU allocation (CPU = memory / 2048).
+	// Memory allocation in megabytes for the application (default 2048). CPU is
+	// allocated from the selected memory allocation and is not charged separately
+	// (e.g., 8192 MB = 4 CPU cores, 16384 MB = 6 CPU cores).
 	Memory param.Opt[int64] `json:"memory,omitzero"`
 	// Port the application listens on (default 8080)
 	Port param.Opt[int64] `json:"port,omitzero"`

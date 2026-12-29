@@ -217,8 +217,9 @@ type FunctionRuntime struct {
 	Image string `json:"image"`
 	// Maximum number of concurrent function instances for auto-scaling
 	MaxScale int64 `json:"maxScale"`
-	// Memory allocation in megabytes. Also determines CPU allocation (CPU cores =
-	// memory in MB / 2048, e.g., 4096MB = 2 CPUs).
+	// Memory allocation in megabytes. CPU is allocated from the selected memory
+	// allocation and is not charged separately (e.g., 8192 MB = 4 CPU cores, 16384 MB
+	// = 6 CPU cores).
 	Memory int64 `json:"memory"`
 	// Minimum instances to keep warm. Set to 1+ to eliminate cold starts, 0 for
 	// scale-to-zero.
@@ -284,8 +285,9 @@ type FunctionRuntimeParam struct {
 	Image param.Opt[string] `json:"image,omitzero"`
 	// Maximum number of concurrent function instances for auto-scaling
 	MaxScale param.Opt[int64] `json:"maxScale,omitzero"`
-	// Memory allocation in megabytes. Also determines CPU allocation (CPU cores =
-	// memory in MB / 2048, e.g., 4096MB = 2 CPUs).
+	// Memory allocation in megabytes. CPU is allocated from the selected memory
+	// allocation and is not charged separately (e.g., 8192 MB = 4 CPU cores, 16384 MB
+	// = 6 CPU cores).
 	Memory param.Opt[int64] `json:"memory,omitzero"`
 	// Minimum instances to keep warm. Set to 1+ to eliminate cold starts, 0 for
 	// scale-to-zero.
