@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/blaxel-ai/sdk-go/internal/apiwarning"
 )
 
 // hasMonotonic reports whether t carries a monotonic clock reading. Round(0)
@@ -78,7 +80,7 @@ func TestRefreshFallbackExpiryIsWallClockOnly(t *testing.T) {
 	cfg := &RequestConfig{Context: context.Background(), BaseURL: base, HTTPClient: srv.Client()}
 	info := &oauth2RefreshTokenInfo{AccessToken: "old", RefreshToken: "r1"}
 
-	if _, err := (&OAuth2RefreshState{}).redeem(cfg, info); err != nil {
+	if _, err := (&OAuth2RefreshState{}).redeem(cfg, info, &apiwarning.Pending{}); err != nil {
 		t.Fatalf("redeem: %v", err)
 	}
 	if info.AccessToken != "opaque" {

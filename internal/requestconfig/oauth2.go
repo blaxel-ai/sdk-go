@@ -83,6 +83,11 @@ func (state *OAuth2State) GetToken(cfg *RequestConfig) (string, error) {
 		return valid, nil
 	}
 
+	// Deferred before the lock, so the warnings are reported after the unlock:
+	// a warning handler that calls the API asks for a token too.
+	var warnings apiwarning.Pending
+	defer warnings.Flush()
+
 	tokenInfo.reqTokenMutex.Lock()
 	defer tokenInfo.reqTokenMutex.Unlock()
 
@@ -110,7 +115,7 @@ func (state *OAuth2State) GetToken(cfg *RequestConfig) (string, error) {
 	}
 
 	oauthRes, err := handler(oAuthReq)
-	apiwarning.Report(oauthRes)
+	warnings.Add(oauthRes)
 	if err != nil {
 		return "", fmt.Errorf("requestconfig: OAuth2 token request failed: %w", err)
 	}
@@ -266,11 +271,16 @@ func (state *OAuth2RefreshState) GetToken(cfg *RequestConfig) (string, error) {
 
 	tokenInfo := state.findOrCreate(cfg)
 
+	// Deferred before the lock, so the warnings are reported after the unlock:
+	// a warning handler that calls the API asks for a token too.
+	var warnings apiwarning.Pending
+	defer warnings.Flush()
+
 	tokenInfo.mu.Lock()
 	defer tokenInfo.mu.Unlock()
 
 	if needsRefresh(tokenInfo) {
-		if err := state.refresh(cfg, tokenInfo); err != nil {
+		if err := state.refresh(cfg, tokenInfo, &warnings); err != nil {
 			return "", err
 		}
 	}
@@ -321,7 +331,7 @@ func (info *oauth2RefreshTokenInfo) setAccessToken(token string, expiresIn int) 
 
 // refresh runs read → refresh → write under the process-wide mutex and, for
 // store-backed tokens, the cross-process lock.
-func (state *OAuth2RefreshState) refresh(cfg *RequestConfig, info *oauth2RefreshTokenInfo) error {
+func (state *OAuth2RefreshState) refresh(cfg *RequestConfig, info *oauth2RefreshTokenInfo, warnings *apiwarning.Pending) error {
 	state.refreshMu.Lock()
 	defer state.refreshMu.Unlock()
 
@@ -330,7 +340,7 @@ func (state *OAuth2RefreshState) refresh(cfg *RequestConfig, info *oauth2Refresh
 		if info.rejected != nil {
 			return info.rejected
 		}
-		_, err := state.redeem(cfg, info)
+		_, err := state.redeem(cfg, info, warnings)
 		return err
 	}
 
@@ -351,7 +361,7 @@ func (state *OAuth2RefreshState) refresh(cfg *RequestConfig, info *oauth2Refresh
 	}
 
 	expected := info.lastSeenStored
-	expiresIn, err := state.redeem(cfg, info)
+	expiresIn, err := state.redeem(cfg, info, warnings)
 	if err != nil {
 		return err
 	}
@@ -459,7 +469,9 @@ func parseJWTExpiration(token string) (expTime time.Time, iatTime time.Time, err
 
 // redeem calls the token endpoint and updates info. A rotated refresh token
 // (non-empty and different from the one sent) replaces the one in memory.
-func (state *OAuth2RefreshState) redeem(cfg *RequestConfig, info *oauth2RefreshTokenInfo) (expiresIn int, err error) {
+// redeem trades the refresh token for new tokens. Its caller holds the token
+// locks, so the response's warnings go to warnings, reported after the unlock.
+func (state *OAuth2RefreshState) redeem(cfg *RequestConfig, info *oauth2RefreshTokenInfo, warnings *apiwarning.Pending) (expiresIn int, err error) {
 	if info.RefreshToken == "" {
 		return 0, fmt.Errorf("requestconfig: no refresh token available")
 	}
@@ -502,7 +514,7 @@ func (state *OAuth2RefreshState) redeem(cfg *RequestConfig, info *oauth2RefreshT
 	}
 
 	res, err := handler(req)
-	apiwarning.Report(res)
+	warnings.Add(res)
 	if err != nil {
 		return 0, fmt.Errorf("requestconfig: refresh token request failed: %w", err)
 	}
