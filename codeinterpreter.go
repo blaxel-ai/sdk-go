@@ -236,7 +236,7 @@ func (c *CodeInterpreter) RunCode(ctx context.Context, code string, opts *RunCod
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(req)
-	apiwarning.Report(resp)
+	apiwarning.ReportResource(resp)
 	if err != nil {
 		return nil, err
 	}
@@ -388,7 +388,7 @@ func (c *CodeInterpreter) CreateCodeContext(ctx context.Context, opts *CreateCon
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(req)
-	apiwarning.Report(resp)
+	apiwarning.ReportResource(resp)
 	if err != nil {
 		return nil, err
 	}

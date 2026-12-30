@@ -2,6 +2,12 @@
 
 // Package apiwarning reports RFC 7234 `Warning: 299 - "<text>"` headers that
 // the Blaxel API sends, once per distinct text per process.
+//
+// Responses can come from hostile sandboxes, so the process keeps at most
+// maxSeen texts of at most maxTextLen bytes each from Blaxel API responses,
+// and another maxSeen from sandbox and other resource responses. Longer texts,
+// and new texts once an origin has used its maxSeen, are dropped. The budgets
+// are separate so that a sandbox cannot use up the room for API notices.
 package apiwarning
 
 import (
@@ -12,10 +18,18 @@ import (
 	"sync"
 )
 
+const (
+	maxSeen    = 256
+	maxTextLen = 1024
+)
+
 var (
 	mu      sync.Mutex
 	handler func(text string)
 	seen    = map[string]struct{}{}
+	// kept counts the texts in seen by origin: kept[false] for Blaxel API
+	// responses, kept[true] for sandbox and other resource responses.
+	kept = map[bool]int{}
 )
 
 // SetHandler sets the function that receives each distinct warning text. nil
@@ -26,15 +40,27 @@ func SetHandler(h func(text string)) {
 	handler = h
 }
 
-// Report passes every new code-299 warning in res to the handler. It accepts a
-// nil response so call sites can pass whatever the HTTP client returned.
+// Report passes every new code-299 warning in res, a Blaxel API response, to
+// the handler. It accepts a nil response so call sites can pass whatever the
+// HTTP client returned.
 func Report(res *http.Response) {
+	report(res, false)
+}
+
+// ReportResource is Report for a response from a sandbox or another resource
+// URL. Its texts count against their own budget, so they cannot crowd out
+// warnings from the Blaxel API.
+func ReportResource(res *http.Response) {
+	report(res, true)
+}
+
+func report(res *http.Response, fromResource bool) {
 	if res == nil {
 		return
 	}
 	for _, value := range res.Header.Values("Warning") {
 		for _, text := range parse(value) {
-			emit(text)
+			emit(text, fromResource)
 		}
 	}
 }
@@ -46,7 +72,8 @@ type Pending struct {
 	texts []string
 }
 
-// Add keeps the code-299 warnings of res. It accepts a nil response.
+// Add keeps the code-299 warnings of res, a Blaxel API response. It accepts a
+// nil response.
 func (p *Pending) Add(res *http.Response) {
 	if res == nil {
 		return
@@ -61,17 +88,21 @@ func (p *Pending) Flush() {
 	texts := p.texts
 	p.texts = nil
 	for _, text := range texts {
-		emit(text)
+		emit(text, false)
 	}
 }
 
-func emit(text string) {
+func emit(text string, fromResource bool) {
+	if len(text) > maxTextLen {
+		return
+	}
 	mu.Lock()
-	if _, dup := seen[text]; dup {
+	if _, dup := seen[text]; dup || kept[fromResource] >= maxSeen {
 		mu.Unlock()
 		return
 	}
 	seen[text] = struct{}{}
+	kept[fromResource]++
 	h := handler
 	mu.Unlock()
 
