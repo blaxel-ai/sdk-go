@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -1409,9 +1410,11 @@ func (r *SandboxInstanceFSService) WriteTree(ctx context.Context, files map[stri
 	return err
 }
 
-// Download copies a file from the sandbox to localPath on this machine, with
-// mode 0644, replacing any existing file. The file is streamed to disk, not
-// held in memory. On failure the partly written local file is removed.
+// Download copies a file from the sandbox to localPath on this machine,
+// replacing any existing file (keeping its mode; a new file gets 0644). The
+// file is streamed to a temporary file in the same directory, not held in
+// memory, and renamed over localPath only once complete: on failure localPath
+// is left as it was.
 func (r *SandboxInstanceFSService) Download(ctx context.Context, remotePath string, localPath string, opts ...option.RequestOption) error {
 	opts = slices.Concat(r.options, opts)
 	opts = append(opts, option.WithHeader("Accept", "application/octet-stream"))
@@ -1423,20 +1426,40 @@ func (r *SandboxInstanceFSService) Download(ctx context.Context, remotePath stri
 	}
 	defer res.Body.Close()
 
-	f, err := os.OpenFile(localPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-	if err != nil {
-		return fmt.Errorf("failed to write local file: %w", err)
+	if err := downloadTo(localPath, res.Body); err != nil {
+		return fmt.Errorf("failed to download file: %w", err)
 	}
-	_, err = io.Copy(f, res.Body)
+	return nil
+}
+
+// downloadTo writes body to a temporary file next to localPath and renames it
+// over localPath only once the whole body is written, so a failed copy leaves
+// any existing file untouched.
+func downloadTo(localPath string, body io.Reader) (err error) {
+	mode := os.FileMode(0644)
+	if info, statErr := os.Stat(localPath); statErr == nil {
+		mode = info.Mode().Perm()
+	}
+	f, err := os.CreateTemp(filepath.Dir(localPath), "."+filepath.Base(localPath)+".download-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(f.Name())
+		}
+	}()
+	_, err = io.Copy(f, body)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
-		_ = os.Remove(localPath)
-		return fmt.Errorf("failed to download file: %w", err)
+		return err
 	}
-
-	return nil
+	return os.Rename(f.Name(), localPath)
 }
 
 // --- Directory Operations ---

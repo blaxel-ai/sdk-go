@@ -181,6 +181,52 @@ func TestResponseLimitDownloadErrorKeepsNoFile(t *testing.T) {
 	}
 }
 
+func TestResponseLimitDownloadKeepsExistingFileOnError(t *testing.T) {
+	sandbox := limitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = w.Write([]byte("partial"))
+	})
+	dir := t.TempDir()
+	local := filepath.Join(dir, "f")
+	if err := os.WriteFile(local, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := sandbox.FS.Download(context.Background(), "f", local); err == nil {
+		t.Fatal("expected an error for a cut-off body")
+	}
+	got, err := os.ReadFile(local)
+	if err != nil || string(got) != "original" {
+		t.Fatalf("existing file = %q, %v; want it untouched", got, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("temporary file left behind: %v", entries)
+	}
+}
+
+func TestResponseLimitDownloadReplacesExistingFile(t *testing.T) {
+	sandbox := limitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("new contents"))
+	})
+	dir := t.TempDir()
+	local := filepath.Join(dir, "f")
+	if err := os.WriteFile(local, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := sandbox.FS.Download(context.Background(), "f", local); err != nil {
+		t.Fatalf("Download err = %v", err)
+	}
+	got, err := os.ReadFile(local)
+	if err != nil || string(got) != "new contents" {
+		t.Fatalf("file = %q, %v", got, err)
+	}
+	if info, _ := os.Stat(local); info.Mode().Perm() != 0600 {
+		t.Fatalf("mode = %v, want existing 0600 kept", info.Mode().Perm())
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("temporary file left behind: %v", entries)
+	}
+}
+
 func TestResponseLimitCodeInterpreter(t *testing.T) {
 	ctx := context.Background()
 	interpreter := func(handler http.HandlerFunc) *CodeInterpreter {
