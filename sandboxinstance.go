@@ -11,12 +11,15 @@ import (
 	"fmt"
 	"github.com/blaxel-ai/sdk-go/internal/apiwarning"
 	"io"
+	"io/fs"
+	"math/rand/v2"
 	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -1411,7 +1414,8 @@ func (r *SandboxInstanceFSService) WriteTree(ctx context.Context, files map[stri
 }
 
 // Download copies a file from the sandbox to localPath on this machine,
-// replacing any existing file (keeping its mode; a new file gets 0644). The
+// replacing any existing file (keeping its mode; a new file gets 0644 less
+// the umask). The
 // file is streamed to a temporary file in the same directory, not held in
 // memory, and renamed over localPath only once complete: on failure localPath
 // is left as it was.
@@ -1436,11 +1440,8 @@ func (r *SandboxInstanceFSService) Download(ctx context.Context, remotePath stri
 // over localPath only once the whole body is written, so a failed copy leaves
 // any existing file untouched.
 func downloadTo(localPath string, body io.Reader) (err error) {
-	mode := os.FileMode(0644)
-	if info, statErr := os.Stat(localPath); statErr == nil {
-		mode = info.Mode().Perm()
-	}
-	f, err := os.CreateTemp(filepath.Dir(localPath), "."+filepath.Base(localPath)+".download-*")
+	info, statErr := os.Stat(localPath)
+	f, err := createDownloadTemp(filepath.Dir(localPath))
 	if err != nil {
 		return err
 	}
@@ -1450,8 +1451,8 @@ func downloadTo(localPath string, body io.Reader) (err error) {
 		}
 	}()
 	_, err = io.Copy(f, body)
-	if err == nil {
-		err = f.Chmod(mode)
+	if err == nil && statErr == nil {
+		err = f.Chmod(info.Mode().Perm())
 	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
@@ -1460,6 +1461,19 @@ func downloadTo(localPath string, body io.Reader) (err error) {
 		return err
 	}
 	return os.Rename(f.Name(), localPath)
+}
+
+// createDownloadTemp creates a new file in dir with mode 0644 (less the
+// umask), under a short random name so a long localPath name still fits.
+func createDownloadTemp(dir string) (*os.File, error) {
+	for range 100 {
+		name := filepath.Join(dir, ".download-"+strconv.FormatUint(rand.Uint64(), 36))
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, err
+		}
+	}
+	return nil, errors.New("could not create a temporary download file")
 }
 
 // --- Directory Operations ---

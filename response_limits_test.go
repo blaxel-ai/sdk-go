@@ -232,6 +232,19 @@ func TestResponseLimitDownloadReplacesExistingFile(t *testing.T) {
 	}
 }
 
+func TestResponseLimitDownloadLongName(t *testing.T) {
+	sandbox := limitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("contents"))
+	})
+	local := filepath.Join(t.TempDir(), strings.Repeat("n", 255))
+	if err := sandbox.FS.Download(context.Background(), "f", local); err != nil {
+		t.Fatalf("Download err = %v", err)
+	}
+	if got, err := os.ReadFile(local); err != nil || string(got) != "contents" {
+		t.Fatalf("file = %q, %v", got, err)
+	}
+}
+
 func TestResponseLimitCodeInterpreter(t *testing.T) {
 	ctx := context.Background()
 	interpreter := func(handler http.HandlerFunc) *CodeInterpreter {
