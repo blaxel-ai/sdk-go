@@ -257,7 +257,19 @@ func (c *CodeInterpreter) RunCode(ctx context.Context, code string, opts *RunCod
 	}
 
 	// Parse streaming response; the limit caps the output kept in execution.
-	scanner := bufio.NewScanner(requestconfig.LimitReader(resp.Body, requestconfig.MaxResponseBodyBytes))
+	output := &errReader{r: requestconfig.LimitReader(resp.Body, requestconfig.MaxResponseBodyBytes)}
+	scanner := bufio.NewScanner(output)
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		// A read error is not the end of the output: keep complete lines, but
+		// drop the cut-off record after them rather than parse it.
+		if atEOF && output.err != nil && output.err != io.EOF {
+			if advance, token, _ := bufio.ScanLines(data, false); token != nil {
+				return advance, token, nil
+			}
+			return 0, nil, output.err
+		}
+		return bufio.ScanLines(data, atEOF)
+	})
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line == "" {
@@ -272,6 +284,18 @@ func (c *CodeInterpreter) RunCode(ctx context.Context, code string, opts *RunCod
 	}
 
 	return execution, nil
+}
+
+// errReader records the last error read from r.
+type errReader struct {
+	r   io.Reader
+	err error
+}
+
+func (e *errReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	e.err = err
+	return n, err
 }
 
 // parseOutput parses a line of output from the Jupyter execution
