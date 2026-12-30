@@ -62,5 +62,8 @@ jobs:
       - name: Run response limit regression tests
         run: go test . ./internal/requestconfig -run '^TestResponseLimit' -race -count=1
 
+      - name: Run URL path escaping regression tests
+        run: go test . -run '^(TestRunEscapesWorkspaceAndResourceName|TestRunRejectsDotNames|TestBuildURLsEscapePathSegments)$' -race -count=1
+
       - name: Run MCP client regression tests
         run: go test ./lib/mcp -run '^(TestHTTPStreamClientDropsAuthHeadersOnCrossOriginRedirect|TestHeaderTransportOnlyAddsHeadersForOrigin|TestOriginOfDoesNotFoldUnicodeHostnames)$' -race -count=1
