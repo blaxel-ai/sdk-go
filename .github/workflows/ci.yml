@@ -59,5 +59,8 @@ jobs:
       - name: Run FS.CP quoting regression tests
         run: go test . -run '^TestFSCPQuotesPaths$' -race -count=1
 
+      - name: Run response limit regression tests
+        run: go test . ./internal/requestconfig -run '^TestResponseLimit' -race -count=1
+
       - name: Run MCP client regression tests
         run: go test ./lib/mcp -run '^(TestHTTPStreamClientDropsAuthHeadersOnCrossOriginRedirect|TestHeaderTransportOnlyAddsHeadersForOrigin|TestOriginOfDoesNotFoldUnicodeHostnames)$' -race -count=1

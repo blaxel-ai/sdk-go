@@ -1092,7 +1092,7 @@ func (r *SandboxInstanceProcessService) StreamLogs(ctx context.Context, identifi
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
+			body, _ := requestconfig.ReadErrorBody(resp.Body)
 			reportError(fmt.Errorf("failed to stream logs (HTTP %d): %s", resp.StatusCode, string(body)))
 			return
 		}
@@ -1185,7 +1185,7 @@ func (r *SandboxInstanceProcessService) ExecWithStreaming(ctx context.Context, b
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(resp.Body)
+		bodyBytes, _ := requestconfig.ReadErrorBody(resp.Body)
 		return nil, fmt.Errorf("failed to execute process: %s", string(bodyBytes))
 	}
 
@@ -1195,7 +1195,7 @@ func (r *SandboxInstanceProcessService) ExecWithStreaming(ctx context.Context, b
 	// If server doesn't support streaming, fall back to regular JSON response
 	if !isStreaming {
 		var result ProcessResponse
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		if err := json.NewDecoder(requestconfig.LimitReader(resp.Body, requestconfig.MaxResponseBodyBytes)).Decode(&result); err != nil {
 			return nil, fmt.Errorf("failed to decode response: %w", err)
 		}
 
@@ -1340,7 +1340,9 @@ func (r *SandboxInstanceFSService) Read(ctx context.Context, path string, opts .
 }
 
 // ReadBinary reads a file and returns its content as raw bytes.
-// This is useful for binary files like images, PDFs, etc.
+// This is useful for binary files like images, PDFs, etc. The whole file is
+// held in memory, so a file over 100 MiB returns an error wrapping
+// [ErrResponseTooLarge]; use Download for larger files.
 func (r *SandboxInstanceFSService) ReadBinary(ctx context.Context, path string, opts ...option.RequestOption) ([]byte, error) {
 	opts = slices.Concat(r.options, opts)
 	opts = append(opts, option.WithHeader("Accept", "application/octet-stream"))
@@ -1408,15 +1410,30 @@ func (r *SandboxInstanceFSService) WriteTree(ctx context.Context, files map[stri
 }
 
 // Download copies a file from the sandbox to localPath on this machine, with
-// mode 0644, replacing any existing file. The whole file is held in memory.
+// mode 0644, replacing any existing file. The file is streamed to disk, not
+// held in memory. On failure the partly written local file is removed.
 func (r *SandboxInstanceFSService) Download(ctx context.Context, remotePath string, localPath string, opts ...option.RequestOption) error {
-	data, err := r.ReadBinary(ctx, remotePath, opts...)
-	if err != nil {
+	opts = slices.Concat(r.options, opts)
+	opts = append(opts, option.WithHeader("Accept", "application/octet-stream"))
+
+	var res *http.Response
+	requestPath := fmt.Sprintf("filesystem/%s", remotePath)
+	if err := requestconfig.ExecuteNewRequest(ctx, http.MethodGet, requestPath, nil, &res, opts...); err != nil {
 		return fmt.Errorf("failed to read remote file: %w", err)
 	}
+	defer res.Body.Close()
 
-	if err := os.WriteFile(localPath, data, 0644); err != nil {
+	f, err := os.OpenFile(localPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+	if err != nil {
 		return fmt.Errorf("failed to write local file: %w", err)
+	}
+	_, err = io.Copy(f, res.Body)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(localPath)
+		return fmt.Errorf("failed to download file: %w", err)
 	}
 
 	return nil
@@ -1583,7 +1600,7 @@ func (r *SandboxInstanceFSService) Watch(ctx context.Context, path string, callb
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
+			body, _ := requestconfig.ReadErrorBody(resp.Body)
 			reportError(fmt.Errorf("failed to watch (HTTP %d): %s", resp.StatusCode, string(body)))
 			return
 		}
