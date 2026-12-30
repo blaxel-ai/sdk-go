@@ -60,4 +60,4 @@ jobs:
         run: go test . -run '^TestFSCPQuotesPaths$' -race -count=1
 
       - name: Run MCP client regression tests
-        run: go test ./lib/mcp -run '^(TestHTTPStreamClientDropsAuthHeadersOnCrossOriginRedirect|TestHeaderTransportOnlyAddsHeadersForOrigin|TestOriginOfDoesNotFoldUnicodeHostnames)$' -race -count=1
+        run: go test ./lib/mcp -run '^(TestHTTPStreamClientDropsAuthHeadersOnCrossOriginRedirect|TestHeaderTransportOnlyAddsHeadersForOrigin|TestOriginOfDoesNotFoldUnicodeHostnames|TestWebSocketTransportRejectsOversizedMessage|TestWebSocketTransportReadsMessageWithinLimit)$' -race -count=1
