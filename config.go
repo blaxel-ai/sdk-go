@@ -403,10 +403,14 @@ func WriteConfig(config Config) error {
 		Tracking:   config.Tracking,
 	}
 	for _, ws := range config.Workspaces {
+		creds := credentialsFile(ws.Credentials)
+		if creds.ExpiresIn < 0 {
+			creds.ExpiresIn = 0
+		}
 		out.Workspaces = append(out.Workspaces, workspaceConfigFile{
 			Name:        ws.Name,
 			ID:          ws.ID,
-			Credentials: credentialsFile(ws.Credentials),
+			Credentials: creds,
 			Env:         ws.Env,
 		})
 	}

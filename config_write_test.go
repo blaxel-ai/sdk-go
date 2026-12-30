@@ -92,3 +92,18 @@ func TestConfigWrites_roundTripNormalValues(t *testing.T) {
 		t.Fatalf("config did not round-trip:\n got %#v\nwant %#v", got, want)
 	}
 }
+
+func TestConfigWrites_dropNegativeExpiresIn(t *testing.T) {
+	writeHomeConfig(t, "ws-existing", expiredJWT(), "rt-existing")
+	cfg := blaxel.Config{Workspaces: []blaxel.WorkspaceConfig{{Name: "main", Credentials: blaxel.Credentials{AccessToken: "at", ExpiresIn: -1}}}}
+	if err := blaxel.WriteConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, err := blaxel.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Workspaces) != 1 || got.Workspaces[0].Credentials.ExpiresIn != 0 {
+		t.Fatalf("workspaces = %#v, want one with expires_in unset", got.Workspaces)
+	}
+}
