@@ -15,6 +15,7 @@ import (
 	"time"
 
 	blaxel "github.com/blaxel-ai/sdk-go"
+	"github.com/blaxel-ai/sdk-go/internal/requestconfig"
 	"github.com/blaxel-ai/sdk-go/option"
 )
 
@@ -152,6 +153,35 @@ func TestServerWarning_tokenRefreshResponseIsReported(t *testing.T) {
 	}
 
 	assertWarnings(t, rec.got(), "refresh notice")
+}
+
+// A sandbox that sends more distinct warnings than its budget must not hide
+// warnings that the Blaxel API sends afterwards.
+func TestServerWarning_apiWarningSurfacesAfterSandboxFillsItsBudget(t *testing.T) {
+	isolatedHome(t)
+	rec := recordWarnings(t)
+	flood := make([]string, 300)
+	for i := range flood {
+		flood[i] = fmt.Sprintf(`299 - "sandbox flood %d"`, i)
+	}
+	sandbox := warningServer(t, flood...)
+	api := warningServer(t, `299 - "api notice after sandbox flood"`)
+	client := apiKeyClient(api.URL)
+
+	if err := client.Get(context.Background(), "ping", nil, nil, requestconfig.WithResourceBaseURL(sandbox.URL)); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(rec.got()); n != 256 {
+		t.Fatalf("reported %d sandbox warnings, want 256", n)
+	}
+	if err := client.Get(context.Background(), "ping", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	got := rec.got()
+	if len(got) != 257 || got[256] != "api notice after sandbox flood" {
+		t.Fatalf("got %d warnings ending %q, want the API notice last", len(got), got[len(got)-1])
+	}
 }
 
 func TestServerWarning_defaultHandlerWritesToStderr(t *testing.T) {

@@ -14,12 +14,14 @@ func resetForTest(t *testing.T) *[]string {
 	var got []string
 	mu.Lock()
 	seen = map[string]struct{}{}
+	kept = map[bool]int{}
 	mu.Unlock()
 	SetHandler(func(text string) { got = append(got, text) })
 	t.Cleanup(func() {
 		SetHandler(nil)
 		mu.Lock()
 		seen = map[string]struct{}{}
+		kept = map[bool]int{}
 		mu.Unlock()
 	})
 	return &got
@@ -51,6 +53,36 @@ func TestServerWarning_seenStaysBoundedForManyDistinctTexts(t *testing.T) {
 	}
 	if (*got)[0] != "warning 0" || (*got)[255] != "warning 255" {
 		t.Fatalf("reported %q ... %q, want the first 256 texts", (*got)[0], (*got)[255])
+	}
+}
+
+func TestServerWarning_resourceWarningsDoNotCrowdOutAPIWarnings(t *testing.T) {
+	got := resetForTest(t)
+
+	for i := range 1000 {
+		ReportResource(warningResponse(fmt.Sprintf("sandbox %d", i)))
+	}
+	if len(*got) != 256 {
+		t.Fatalf("handler called %d times for sandbox texts, want 256", len(*got))
+	}
+
+	Report(warningResponse("api notice after sandbox flood"))
+	var pending Pending
+	pending.Add(warningResponse("token notice after sandbox flood"))
+	pending.Flush()
+
+	if n := len(*got); n != 258 || (*got)[256] != "api notice after sandbox flood" || (*got)[257] != "token notice after sandbox flood" {
+		t.Fatalf("after the sandbox flood got %d texts ending %q, want both API notices reported", n, (*got)[n-2:])
+	}
+	ReportResource(warningResponse("sandbox one more"))
+	if len(*got) != 258 {
+		t.Fatal("sandbox text reported after its budget was used up")
+	}
+	mu.Lock()
+	n := len(seen)
+	mu.Unlock()
+	if n != 258 {
+		t.Fatalf("len(seen) = %d, want 258", n)
 	}
 }
 

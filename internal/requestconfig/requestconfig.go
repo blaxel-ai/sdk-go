@@ -484,7 +484,11 @@ func (cfg *RequestConfig) Execute() (err error) {
 		}
 
 		res, err = handler(req)
-		apiwarning.Report(res)
+		if cfg.resourceBaseURL {
+			apiwarning.ReportResource(res)
+		} else {
+			apiwarning.Report(res)
+		}
 		if ctx != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
