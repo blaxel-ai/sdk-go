@@ -59,5 +59,8 @@ jobs:
       - name: Run FS.CP quoting regression tests
         run: go test . -run '^TestFSCPQuotesPaths$' -race -count=1
 
+      - name: Run debug log redaction regression tests
+        run: go test ./option -run '^TestDebugLogRedactsCredentialHeaders$' -race -count=1
+
       - name: Run MCP client regression tests
         run: go test ./lib/mcp -run '^(TestHTTPStreamClientDropsAuthHeadersOnCrossOriginRedirect|TestHeaderTransportOnlyAddsHeadersForOrigin|TestOriginOfDoesNotFoldUnicodeHostnames)$' -race -count=1
