@@ -6,7 +6,8 @@ import "github.com/blaxel-ai/sdk-go/internal/apiwarning"
 
 // SetWarningHandler routes the warnings the Blaxel API sends in
 // `Warning: 299 - "<text>"` response headers (for example deprecation notices).
-// Each distinct text is passed once per process. By default it is written to
+// Each distinct text is passed once per process. Texts over 1 KB, and new texts
+// after 256 distinct ones, are dropped. By default it is written to
 // stderr as "Warning: <text>"; pass func(string) {} to suppress warnings, or nil
 // to restore the default. Safe to call concurrently.
 func SetWarningHandler(handler func(text string)) {

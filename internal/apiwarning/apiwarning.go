@@ -2,6 +2,10 @@
 
 // Package apiwarning reports RFC 7234 `Warning: 299 - "<text>"` headers that
 // the Blaxel API sends, once per distinct text per process.
+//
+// Responses can come from hostile sandboxes, so the process keeps at most
+// maxSeen texts of at most maxTextLen bytes each; longer texts, and new texts
+// once maxSeen are kept, are dropped.
 package apiwarning
 
 import (
@@ -10,6 +14,11 @@ import (
 	"os"
 	"strings"
 	"sync"
+)
+
+const (
+	maxSeen    = 256
+	maxTextLen = 1024
 )
 
 var (
@@ -66,8 +75,11 @@ func (p *Pending) Flush() {
 }
 
 func emit(text string) {
+	if len(text) > maxTextLen {
+		return
+	}
 	mu.Lock()
-	if _, dup := seen[text]; dup {
+	if _, dup := seen[text]; dup || len(seen) >= maxSeen {
 		mu.Unlock()
 		return
 	}
