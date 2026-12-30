@@ -4,12 +4,14 @@ package blaxel
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestResponseLimitDownloadNewFileHonorsUmask(t *testing.T) {
@@ -104,5 +106,78 @@ func TestResponseLimitDownloadDanglingSymlink(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(target); string(got) != "contents" {
 		t.Fatalf("target = %q, want contents", got)
+	}
+}
+
+func TestResponseLimitDownloadSymlinkDotDotThroughDirLink(t *testing.T) {
+	sandbox := limitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("new contents"))
+	})
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "real", "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "real", "x")
+	decoy := filepath.Join(dir, "x")
+	for _, f := range []string{target, decoy} {
+		if err := os.WriteFile(f, []byte("original"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join("real", "sub"), filepath.Join(dir, "dirlink")); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink("dirlink/../x", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := sandbox.FS.Download(context.Background(), "f", link); err != nil {
+		t.Fatalf("Download err = %v", err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "new contents" {
+		t.Fatalf("target = %q, want new contents", got)
+	}
+	if got, _ := os.ReadFile(decoy); string(got) != "original" {
+		t.Fatalf("decoy = %q, want it untouched", got)
+	}
+}
+
+func TestResponseLimitDownloadNamedPipe(t *testing.T) {
+	sandbox := limitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("contents"))
+	})
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink("fifo", link); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan string, 1)
+	go func() {
+		f, err := os.Open(fifo)
+		if err != nil {
+			read <- err.Error()
+			return
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(f)
+		read <- string(b)
+	}()
+	if err := sandbox.FS.Download(context.Background(), "f", link); err != nil {
+		t.Fatalf("Download err = %v", err)
+	}
+	if info, err := os.Lstat(fifo); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+		t.Fatalf("named pipe was replaced: %v, %v", info.Mode(), err)
+	}
+	select {
+	case got := <-read:
+		if got != "contents" {
+			t.Fatalf("pipe read %q, want contents", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("nothing was written to the pipe")
 	}
 }

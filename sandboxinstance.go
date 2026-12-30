@@ -1420,6 +1420,8 @@ func (r *SandboxInstanceFSService) WriteTree(ctx context.Context, files map[stri
 // memory, and renamed over the destination only once complete: on failure the
 // destination is left as it was. Because of the rename, a destination with
 // other hard links becomes a new file; the other links keep the old contents.
+// A destination that is not a regular file, such as a named pipe or device, is
+// written in place.
 func (r *SandboxInstanceFSService) Download(ctx context.Context, remotePath string, localPath string, opts ...option.RequestOption) error {
 	opts = slices.Concat(r.options, opts)
 	opts = append(opts, option.WithHeader("Accept", "application/octet-stream"))
@@ -1441,6 +1443,9 @@ func (r *SandboxInstanceFSService) Download(ctx context.Context, remotePath stri
 // following symlinks) and renames it over that path only once the whole body
 // is written, so a failed copy leaves any existing file untouched.
 func downloadTo(localPath string, body io.Reader) (err error) {
+	if info, statErr := os.Stat(localPath); statErr == nil && !info.Mode().IsRegular() && !info.IsDir() {
+		return writeInPlace(localPath, body)
+	}
 	localPath, err = followSymlinks(localPath)
 	if err != nil {
 		return err
@@ -1466,6 +1471,20 @@ func downloadTo(localPath string, body io.Reader) (err error) {
 		return err
 	}
 	return os.Rename(f.Name(), localPath)
+}
+
+// writeInPlace writes body to an existing file that is not a regular file,
+// such as a named pipe or device, which a rename would replace.
+func writeInPlace(path string, body io.Reader) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, body)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 // followSymlinks returns the path a write to path would reach: the target of
