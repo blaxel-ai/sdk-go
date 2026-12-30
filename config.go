@@ -360,6 +360,30 @@ func (configCredentialStore) Save(workspace, expectedRefreshToken string, tokens
 	return errWorkspaceGone
 }
 
+// configFile mirrors Config with omitempty so WriteConfig leaves out unset
+// fields, as the CLI does.
+type configFile struct {
+	Context    ContextConfig         `yaml:"context"`
+	Workspaces []workspaceConfigFile `yaml:"workspaces"`
+	Tracking   bool                  `yaml:"tracking"`
+}
+
+type workspaceConfigFile struct {
+	Name        string          `yaml:"name"`
+	ID          string          `yaml:"id,omitempty"`
+	Credentials credentialsFile `yaml:"credentials"`
+	Env         string          `yaml:"env,omitempty"`
+}
+
+type credentialsFile struct {
+	APIKey            string `yaml:"apiKey,omitempty"`
+	AccessToken       string `yaml:"access_token,omitempty"`
+	RefreshToken      string `yaml:"refresh_token,omitempty"`
+	ExpiresIn         int    `yaml:"expires_in,omitempty"`
+	DeviceCode        string `yaml:"device_code,omitempty"`
+	ClientCredentials string `yaml:"client_credentials,omitempty"`
+}
+
 // WriteConfig writes the config to file
 func WriteConfig(config Config) error {
 	home, err := os.UserHomeDir()
@@ -373,45 +397,29 @@ func WriteConfig(config Config) error {
 		return err
 	}
 
-	var buf bytes.Buffer
-
-	// Write context
-	buf.WriteString("context:\n")
-	buf.WriteString(fmt.Sprintf("  workspace: %s\n", config.Context.Workspace))
-
-	// Write workspaces
-	buf.WriteString("workspaces:\n")
+	out := configFile{
+		Context:    config.Context,
+		Workspaces: make([]workspaceConfigFile, 0, len(config.Workspaces)),
+		Tracking:   config.Tracking,
+	}
 	for _, ws := range config.Workspaces {
-		buf.WriteString(fmt.Sprintf("- name: %s\n", ws.Name))
-		if ws.ID != "" {
-			buf.WriteString(fmt.Sprintf("  id: %s\n", ws.ID))
-		}
-		buf.WriteString("  credentials:\n")
-		if ws.Credentials.APIKey != "" {
-			buf.WriteString(fmt.Sprintf("    apiKey: \"%s\"\n", ws.Credentials.APIKey))
-		}
-		if ws.Credentials.AccessToken != "" {
-			buf.WriteString(fmt.Sprintf("    access_token: %s\n", ws.Credentials.AccessToken))
-		}
-		if ws.Credentials.RefreshToken != "" {
-			buf.WriteString(fmt.Sprintf("    refresh_token: %s\n", ws.Credentials.RefreshToken))
-		}
-		if ws.Credentials.ExpiresIn > 0 {
-			buf.WriteString(fmt.Sprintf("    expires_in: %d\n", ws.Credentials.ExpiresIn))
-		}
-		if ws.Credentials.DeviceCode != "" {
-			buf.WriteString(fmt.Sprintf("    device_code: %s\n", ws.Credentials.DeviceCode))
-		}
-		if ws.Credentials.ClientCredentials != "" {
-			buf.WriteString(fmt.Sprintf("    client_credentials: \"%s\"\n", ws.Credentials.ClientCredentials))
-		}
-		if ws.Env != "" {
-			buf.WriteString(fmt.Sprintf("  env: \"%s\"\n", ws.Env))
-		}
+		out.Workspaces = append(out.Workspaces, workspaceConfigFile{
+			Name:        ws.Name,
+			ID:          ws.ID,
+			Credentials: credentialsFile(ws.Credentials),
+			Env:         ws.Env,
+		})
 	}
 
-	// Write tracking
-	buf.WriteString(fmt.Sprintf("tracking: %v\n", config.Tracking))
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(out); err != nil {
+		return err
+	}
+	if err := enc.Close(); err != nil {
+		return err
+	}
 
 	return writeFileAtomic(filepath.Join(configPath, "config.yaml"), buf.Bytes())
 }
