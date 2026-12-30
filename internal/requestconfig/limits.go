@@ -81,3 +81,13 @@ func ReadErrorBody(r io.Reader) ([]byte, error) {
 	}
 	return body, err
 }
+
+// readErrorResponse reads res.Body with ReadErrorBody and sets res.ContentLength
+// to what was kept, so a truncated body still dumps cleanly.
+func readErrorResponse(res *http.Response) ([]byte, error) {
+	body, err := ReadErrorBody(res.Body)
+	if err == nil {
+		res.ContentLength = int64(len(body))
+	}
+	return body, err
+}

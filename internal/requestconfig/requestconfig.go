@@ -534,7 +534,7 @@ func (cfg *RequestConfig) Execute() (err error) {
 	}
 
 	if res.StatusCode >= 400 {
-		contents, err := ReadErrorBody(res.Body)
+		contents, err := readErrorResponse(res)
 		_ = res.Body.Close()
 		if err != nil {
 			return err
