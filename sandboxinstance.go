@@ -1457,13 +1457,15 @@ func (r *SandboxInstanceFSService) RM(ctx context.Context, path string, recursiv
 
 // CP copies source to destination inside the sandbox by running cp -r
 // through processService, usually the Process field of the same
-// [SandboxInstance]. The paths go into the shell command as they are, so
-// quote paths that hold spaces or shell characters. It waits for the copy to
-// end, so a copy that takes more than about 60 seconds fails at the edge; run
-// cp with [SandboxInstanceProcessService.ExecWithStreaming] instead.
+// [SandboxInstance]. Each path is shell-quoted by CP and passed to cp as one
+// literal argument, so spaces, quotes and shell characters are not
+// interpreted; pass raw paths and do not quote them yourself.
+// It waits for the copy to end, so a copy that takes more than about 60
+// seconds fails at the edge; run cp with
+// [SandboxInstanceProcessService.ExecWithStreaming] instead.
 func (r *SandboxInstanceFSService) CP(ctx context.Context, source string, destination string, processService *SandboxInstanceProcessService) error {
 	resp, err := processService.New(ctx, ProcessRequestParam{
-		Command:           fmt.Sprintf("cp -r %s %s", source, destination),
+		Command:           fmt.Sprintf("cp -r %s %s", shellQuote(source), shellQuote(destination)),
 		WaitForCompletion: Bool(true),
 	})
 	if err != nil {
@@ -1473,6 +1475,11 @@ func (r *SandboxInstanceFSService) CP(ctx context.Context, source string, destin
 		return fmt.Errorf("copy failed: %s", resp.Logs)
 	}
 	return nil
+}
+
+// shellQuote returns s as a single POSIX shell word.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // --- Search Operations ---

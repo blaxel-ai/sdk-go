@@ -56,5 +56,8 @@ jobs:
       - name: Run redirect regression tests
         run: go test . -run '^(TestDefaultClientDoesNotFollowRedirects|TestFromSessionDoesNotFollowRedirects)$' -race -count=1
 
+      - name: Run FS.CP quoting regression tests
+        run: go test . -run '^TestFSCPQuotesPaths$' -race -count=1
+
       - name: Run MCP client regression tests
         run: go test ./lib/mcp -run '^(TestHTTPStreamClientDropsAuthHeadersOnCrossOriginRedirect|TestHeaderTransportOnlyAddsHeadersForOrigin|TestOriginOfDoesNotFoldUnicodeHostnames)$' -race -count=1
