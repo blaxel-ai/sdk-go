@@ -74,11 +74,13 @@ func TestRunEscapesWorkspaceAndResourceName(t *testing.T) {
 }
 
 func TestRunRejectsDotNames(t *testing.T) {
-	tests := []struct{ workspace, resourceName string }{
-		{"acme", ".."},
-		{"acme", "."},
-		{"..", "agent"},
-		{".", "agent"},
+	tests := []struct{ workspace, resourceType, resourceName string }{
+		{"acme", "agent", ".."},
+		{"acme", "agent", "."},
+		{"..", "agent", "agent"},
+		{".", "agent", "agent"},
+		{"acme", "..", "agent"},
+		{"acme", ".", "agent"},
 	}
 	for _, tt := range tests {
 		for _, withMetadata := range []bool{false, true} {
@@ -88,11 +90,11 @@ func TestRunRejectsDotNames(t *testing.T) {
 			if withMetadata {
 				run = client.RunWithMetadata
 			}
-			if _, err := run(context.Background(), tt.workspace, "agent", tt.resourceName, http.MethodGet, "", nil); err == nil {
-				t.Fatalf("run(%q, %q, withMetadata=%v) returned no error", tt.workspace, tt.resourceName, withMetadata)
+			if _, err := run(context.Background(), tt.workspace, tt.resourceType, tt.resourceName, http.MethodGet, "", nil); err == nil {
+				t.Fatalf("run(%q, %q, %q, withMetadata=%v) returned no error", tt.workspace, tt.resourceType, tt.resourceName, withMetadata)
 			}
 			if len(paths) != 0 {
-				t.Fatalf("run(%q, %q, withMetadata=%v) sent requests to %q", tt.workspace, tt.resourceName, withMetadata, paths)
+				t.Fatalf("run(%q, %q, %q, withMetadata=%v) sent requests to %q", tt.workspace, tt.resourceType, tt.resourceName, withMetadata, paths)
 			}
 		}
 	}

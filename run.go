@@ -143,11 +143,14 @@ var errInvalidRunPathSegment = errors.New(`blaxel: workspace, resource type and 
 
 // buildRunURL returns the run URL for a resource, escaping each path segment.
 func buildRunURL(workspace, resourceType, resourceName string) (string, error) {
-	segments := []string{workspace, pluralizeResourceType(resourceType), resourceName}
-	for i, segment := range segments {
+	segments := []string{workspace, resourceType, resourceName}
+	for _, segment := range segments {
 		if segment == "." || segment == ".." {
 			return "", errInvalidRunPathSegment
 		}
+	}
+	segments[1] = pluralizeResourceType(resourceType)
+	for i, segment := range segments {
 		segments[i] = escapePathSegment(segment)
 	}
 	return GetRunURL() + "/" + strings.Join(segments, "/"), nil
