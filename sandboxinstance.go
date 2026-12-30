@@ -1415,10 +1415,11 @@ func (r *SandboxInstanceFSService) WriteTree(ctx context.Context, files map[stri
 
 // Download copies a file from the sandbox to localPath on this machine,
 // replacing any existing file (keeping its mode; a new file gets 0644 less
-// the umask). The
-// file is streamed to a temporary file in the same directory, not held in
-// memory, and renamed over localPath only once complete: on failure localPath
-// is left as it was.
+// the umask). If localPath is a symlink, the file it points to is replaced.
+// The file is streamed to a temporary file in the same directory, not held in
+// memory, and renamed over the destination only once complete: on failure the
+// destination is left as it was. Because of the rename, a destination with
+// other hard links becomes a new file; the other links keep the old contents.
 func (r *SandboxInstanceFSService) Download(ctx context.Context, remotePath string, localPath string, opts ...option.RequestOption) error {
 	opts = slices.Concat(r.options, opts)
 	opts = append(opts, option.WithHeader("Accept", "application/octet-stream"))
@@ -1436,10 +1437,14 @@ func (r *SandboxInstanceFSService) Download(ctx context.Context, remotePath stri
 	return nil
 }
 
-// downloadTo writes body to a temporary file next to localPath and renames it
-// over localPath only once the whole body is written, so a failed copy leaves
-// any existing file untouched.
+// downloadTo writes body to a temporary file next to localPath (after
+// following symlinks) and renames it over that path only once the whole body
+// is written, so a failed copy leaves any existing file untouched.
 func downloadTo(localPath string, body io.Reader) (err error) {
+	localPath, err = followSymlinks(localPath)
+	if err != nil {
+		return err
+	}
 	info, statErr := os.Stat(localPath)
 	f, err := createDownloadTemp(filepath.Dir(localPath))
 	if err != nil {
@@ -1461,6 +1466,26 @@ func downloadTo(localPath string, body io.Reader) (err error) {
 		return err
 	}
 	return os.Rename(f.Name(), localPath)
+}
+
+// followSymlinks returns the path a write to path would reach: the target of
+// a chain of symlinks, which need not exist yet.
+func followSymlinks(path string) (string, error) {
+	for range 255 {
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			return path, nil
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		path = target
+	}
+	return "", &os.PathError{Op: "open", Path: path, Err: syscall.ELOOP}
 }
 
 // createDownloadTemp creates a new file in dir with mode 0644 (less the
