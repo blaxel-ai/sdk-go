@@ -762,7 +762,11 @@ func PreRequestOptions(opts ...RequestOption) (RequestConfig, error) {
 // so OAuth token requests still go to the Blaxel API.
 func WithResourceBaseURL(base string) RequestOption {
 	u, err := url.Parse(base)
-	if err == nil && u.Path != "" && !strings.HasSuffix(u.Path, "/") {
+	if err == nil && u.Path != "" && !strings.HasSuffix(u.EscapedPath(), "/") {
+		// Keep RawPath in sync so escaped segments such as %2F survive.
+		if u.RawPath != "" {
+			u.RawPath += "/"
+		}
 		u.Path += "/"
 	}
 	return RequestOptionFunc(func(r *RequestConfig) error {
