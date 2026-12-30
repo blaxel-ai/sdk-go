@@ -1469,19 +1469,29 @@ func downloadTo(localPath string, body io.Reader) (err error) {
 }
 
 // followSymlinks returns the path a write to path would reach: the target of
-// a chain of symlinks, which need not exist yet.
+// a chain of symlinks, which need not exist yet. Paths are not cleaned before
+// their directory is resolved, so ".." after a symlinked directory goes where
+// the OS would take it.
 func followSymlinks(path string) (string, error) {
 	for range 255 {
+		dir, base := filepath.Split(path)
 		info, err := os.Lstat(path)
 		if err != nil || info.Mode()&os.ModeSymlink == 0 {
-			return path, nil
+			if dir == "" {
+				return path, nil
+			}
+			realDir, err := filepath.EvalSymlinks(dir)
+			if err != nil {
+				return path, nil
+			}
+			return filepath.Join(realDir, base), nil
 		}
 		target, err := os.Readlink(path)
 		if err != nil {
 			return "", err
 		}
 		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(path), target)
+			target = dir + target
 		}
 		path = target
 	}
