@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -36,6 +37,7 @@ func setResponseCap(t *testing.T, n int64) {
 
 func writeHugeError(w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(hugeErrorBody))
 	w.WriteHeader(status)
 	_, _ = w.Write(bytes.Repeat([]byte("x"), hugeErrorBody))
 }
@@ -65,6 +67,9 @@ func assertAPIErrorBounded(t *testing.T, err error) {
 	var apiErr *Error
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("err = %T %v", err, err)
+	}
+	if dump := apiErr.DumpResponse(true); !bytes.HasSuffix(dump, []byte(requestconfig.TruncatedSuffix)) {
+		t.Fatalf("DumpResponse = %d bytes, want the truncated body", len(dump))
 	}
 	kept, _ := io.ReadAll(apiErr.Response.Body)
 	if int64(len(kept)) != requestconfig.MaxErrorBodyBytes+int64(len(requestconfig.TruncatedSuffix)) {
@@ -257,6 +262,27 @@ func TestResponseLimitCodeInterpreter(t *testing.T) {
 		})
 		if _, err := ci.RunCode(ctx, "1", nil); !errors.Is(err, ErrResponseTooLarge) {
 			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("RunCodeOutputCutRecordDropped", func(t *testing.T) {
+		line := []byte(`{"type":"stderr","text":"` + strings.Repeat("x", 1000) + `"}` + "\n")
+		ci := interpreter(func(w http.ResponseWriter, r *http.Request) {
+			for i := 0; i < 4000; i++ {
+				if _, err := w.Write(line); err != nil {
+					return
+				}
+			}
+		})
+		var stderr int
+		opts := &RunCodeOptions{
+			OnStdout: func(m OutputMessage) { t.Errorf("cut-off record sent to stdout: %.40q", m.Text) },
+			OnStderr: func(OutputMessage) { stderr++ },
+		}
+		if _, err := ci.RunCode(ctx, "1", opts); !errors.Is(err, ErrResponseTooLarge) {
+			t.Fatalf("err = %v", err)
+		}
+		if want := int(requestconfig.MaxResponseBodyBytes) / len(line); stderr != want {
+			t.Fatalf("stderr records = %d, want %d", stderr, want)
 		}
 	})
 	t.Run("RunCodeOutputUnderCap", func(t *testing.T) {
