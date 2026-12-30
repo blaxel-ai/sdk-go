@@ -4,6 +4,7 @@ package blaxel
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"sync"
 )
@@ -194,12 +195,24 @@ func ApplyEnvironmentOverrides() {
 
 // BuildSandboxURL constructs the sandbox URL for a given workspace and sandbox name
 func BuildSandboxURL(workspace, sandboxName string) string {
-	return fmt.Sprintf("%s/%s/sandboxes/%s", GetRunURL(), workspace, sandboxName)
+	return fmt.Sprintf("%s/%s/sandboxes/%s", GetRunURL(), escapePathSegment(workspace), escapePathSegment(sandboxName))
 }
 
 // BuildResourceURL constructs a resource URL for the run endpoint
 func BuildResourceURL(workspace, resourceType, resourceName string) string {
-	return fmt.Sprintf("%s/%s/%s/%s", GetRunURL(), workspace, resourceType, resourceName)
+	return fmt.Sprintf("%s/%s/%s/%s", GetRunURL(), escapePathSegment(workspace), escapePathSegment(resourceType), escapePathSegment(resourceName))
+}
+
+// escapePathSegment escapes s as a single URL path segment. Unlike
+// url.PathEscape it also encodes "." and "..", so they cannot act as dot segments.
+func escapePathSegment(s string) string {
+	switch s {
+	case ".":
+		return "%2E"
+	case "..":
+		return "%2E%2E"
+	}
+	return url.PathEscape(s)
 }
 
 // BuildOAuthDeviceURL returns the device login URL

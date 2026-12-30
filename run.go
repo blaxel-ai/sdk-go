@@ -4,6 +4,7 @@ package blaxel
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -75,7 +76,10 @@ func (r *Client) Run(
 	body any,
 	opts ...option.RequestOption,
 ) (res *http.Response, err error) {
-	baseURL := GetRunURL() + "/" + workspace + "/" + pluralizeResourceType(resourceType) + "/" + resourceName
+	baseURL, err := buildRunURL(workspace, resourceType, resourceName)
+	if err != nil {
+		return nil, err
+	}
 	opts = append(opts, requestconfig.WithResourceBaseURL(baseURL))
 	opts = append(opts, option.WithResponseBodyInto(&res))
 	// Set workspace for token refresh save callback
@@ -100,11 +104,15 @@ func (r *Client) RunWithMetadata(
 	body any,
 	opts ...option.RequestOption,
 ) (res *http.Response, err error) {
+	fallbackURL, err := buildRunURL(workspace, resourceType, resourceName)
+	if err != nil {
+		return nil, err
+	}
 	// Try to get metadata URL first
 	baseURL := r.getResourceMetadataURL(ctx, resourceType, resourceName, opts...)
 	if baseURL == "" {
 		// Fall back to constructed URL
-		baseURL = GetRunURL() + "/" + workspace + "/" + pluralizeResourceType(resourceType) + "/" + resourceName
+		baseURL = fallbackURL
 	}
 	opts = append(opts, requestconfig.WithResourceBaseURL(baseURL))
 	opts = append(opts, option.WithResponseBodyInto(&res))
@@ -129,6 +137,23 @@ func (r *Client) RunLocal(
 	opts = append(opts, option.WithResponseBodyInto(&res))
 	err = r.Execute(ctx, method, path, body, nil, opts...)
 	return
+}
+
+var errInvalidRunPathSegment = errors.New(`blaxel: workspace, resource type and resource name must not be "." or ".."`)
+
+// buildRunURL returns the run URL for a resource, escaping each path segment.
+func buildRunURL(workspace, resourceType, resourceName string) (string, error) {
+	segments := []string{workspace, resourceType, resourceName}
+	for _, segment := range segments {
+		if segment == "." || segment == ".." {
+			return "", errInvalidRunPathSegment
+		}
+	}
+	segments[1] = pluralizeResourceType(resourceType)
+	for i, segment := range segments {
+		segments[i] = escapePathSegment(segment)
+	}
+	return GetRunURL() + "/" + strings.Join(segments, "/"), nil
 }
 
 // pluralizeResourceType converts a singular resource type to its plural form
