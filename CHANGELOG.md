@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.36.1](https://github.com/blaxel-ai/sdk-go/compare/v0.36.0...v0.36.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **apiwarning:** bound the process-wide warning dedupe map ([8a22765](https://github.com/blaxel-ai/sdk-go/commit/8a227655135a7ae24a38de3b4aee2b8bd99c2575))
+* bound the process-wide API warning dedupe map ([e1be55c](https://github.com/blaxel-ai/sdk-go/commit/e1be55c99b8d54e86303a18bb779a21ef733dded))
+* **config:** keep omitting non-positive expires_in when writing config ([3996e25](https://github.com/blaxel-ai/sdk-go/commit/3996e253eb153e56a7dcc8c0139fc364fb0bdcd3))
+* **config:** serialize config.yaml with yaml.Marshal to prevent YAML injection ([66f790d](https://github.com/blaxel-ai/sdk-go/commit/66f790df8ab4f9f3b9bec49072b3a17013458546))
+* **config:** serialize config.yaml with yaml.Marshal to prevent YAML injection ([31d47cb](https://github.com/blaxel-ai/sdk-go/commit/31d47cb0378dbd7cd102b2ee24f622c4448ee1d9))
+* **core:** redact preview token and API key headers in debug logs ([f8d0738](https://github.com/blaxel-ai/sdk-go/commit/f8d07389f73ed59c0c89c6258931d4f6f56341c1))
+* **core:** redact preview token and API key headers in debug logs ([e02df9d](https://github.com/blaxel-ai/sdk-go/commit/e02df9d9a03ae60a7127a8f4f6e52673fa44e9be))
+* give sandbox warnings their own dedupe budget ([181ba94](https://github.com/blaxel-ai/sdk-go/commit/181ba9493c0d9d2c117d1626a7910c29d611220d))
+* **oauth:** report OAuth token warnings after releasing the token locks ([53a2614](https://github.com/blaxel-ai/sdk-go/commit/53a2614433fa5ec9f4d86a4bb242849a87bc5d61))
+* report OAuth token warnings after releasing the token locks ([7f50ca4](https://github.com/blaxel-ai/sdk-go/commit/7f50ca43a40297f86ed5b65e8fa0edc3a9e64ce4))
+* **run:** escape workspace and resource names in run URLs ([3ef5732](https://github.com/blaxel-ai/sdk-go/commit/3ef57329f1cc5685c4dda173439ba0d774436f6b))
+* **run:** escape workspace and resource names in run URLs ([31ee4c7](https://github.com/blaxel-ai/sdk-go/commit/31ee4c7c23e9ff09e1531771e9390e7ed11e1508))
+* **run:** reject dot-only resource types before pluralizing ([87e2278](https://github.com/blaxel-ai/sdk-go/commit/87e2278cf05794ddda28104741c0cdcb39fd3103))
+* **sandbox:** do not follow redirects on FromSession instances ([d2a0055](https://github.com/blaxel-ai/sdk-go/commit/d2a00556fdd264871cf7653d7fc7835d8baeb84d))
+* **sandbox:** shell-quote FS.CP source and destination paths ([419e652](https://github.com/blaxel-ai/sdk-go/commit/419e652643b366087523e24811f9d19eb0c21813))
+* **sandbox:** shell-quote FS.CP source and destination paths ([4caf71a](https://github.com/blaxel-ai/sdk-go/commit/4caf71a7ca88893c51d53bbc19699cdfea6c19cb))
+
 ## [0.36.0](https://github.com/blaxel-ai/sdk-go/compare/v0.35.0...v0.36.0) (2026-12-28)
 
 
