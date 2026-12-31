@@ -48,7 +48,7 @@ jobs:
         run: go test . -run '^(TestProcess|TestWatchStream)' -race -count=1
 
       - name: Run server warning regression tests
-        run: go test . -run '^TestServerWarning' -race -count=1
+        run: go test . ./internal/apiwarning -run '^TestServerWarning' -race -count=1
 
       - name: Run token refresh regression tests
         run: go test . ./internal/requestconfig -run '^(TestRotatingRefresh|TestNonRotatingRefresh|TestRefresh|TestConfigWrites|TestClientCredentialsExpiry|TestValidToken|TestOAuthTokenEndpoint)' -race -count=1
@@ -61,6 +61,9 @@ jobs:
 
       - name: Run response limit regression tests
         run: go test . ./internal/requestconfig -run '^TestResponseLimit' -race -count=1
+
+      - name: Run debug log redaction regression tests
+        run: go test ./option -run '^TestDebugLogRedactsCredentialHeaders$' -race -count=1
 
       - name: Run URL path escaping regression tests
         run: go test . -run '^(TestRunEscapesWorkspaceAndResourceName|TestRunRejectsDotNames|TestBuildURLsEscapePathSegments)$' -race -count=1

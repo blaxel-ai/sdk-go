@@ -60,18 +60,18 @@ func dumpRedactedResponse(resp *http.Response) ([]byte, error) {
 
 func redactDebugHeaders(headers http.Header) http.Header {
 	var redacted http.Header
-	for _, name := range sensitiveLogHeaders {
-		values := headers.Values(name)
-		if len(values) == 0 {
+	for name, values := range headers {
+		if len(values) == 0 || !isSensitiveLogHeader(name, values) {
 			continue
 		}
 		if redacted == nil {
 			redacted = headers.Clone()
 		}
-		redacted.Del(name)
-		for range values {
-			redacted.Add(name, "***")
+		masked := make([]string, len(values))
+		for i := range masked {
+			masked[i] = "***"
 		}
+		redacted[name] = masked
 	}
 	if redacted == nil {
 		return headers
