@@ -180,6 +180,7 @@ func (r *SandboxService) GetCodeInterpreter(ctx context.Context, sandboxName str
 // RunCode executes code in the Jupyter kernel.
 // Note: Raw HTTP is used because this calls the Jupyter server endpoint (/port/8888/execute)
 // which is not part of the generated sandbox API. It also streams results incrementally.
+// Output over 100 MiB in total returns an error wrapping [ErrResponseTooLarge].
 func (c *CodeInterpreter) RunCode(ctx context.Context, code string, opts *RunCodeOptions) (*Execution, error) {
 	if opts == nil {
 		opts = &RunCodeOptions{}
@@ -243,7 +244,7 @@ func (c *CodeInterpreter) RunCode(ctx context.Context, code string, opts *RunCod
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		bodyText, _ := io.ReadAll(resp.Body)
+		bodyText, _ := requestconfig.ReadErrorBody(resp.Body)
 		return nil, fmt.Errorf("execution failed: %s %s", resp.Status, string(bodyText))
 	}
 
@@ -255,8 +256,20 @@ func (c *CodeInterpreter) RunCode(ctx context.Context, code string, opts *RunCod
 		},
 	}
 
-	// Parse streaming response
-	scanner := bufio.NewScanner(resp.Body)
+	// Parse streaming response; the limit caps the output kept in execution.
+	output := &errReader{r: requestconfig.LimitReader(resp.Body, requestconfig.MaxResponseBodyBytes)}
+	scanner := bufio.NewScanner(output)
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		// A read error is not the end of the output: keep complete lines, but
+		// drop the cut-off record after them rather than parse it.
+		if atEOF && output.err != nil && output.err != io.EOF {
+			if advance, token, _ := bufio.ScanLines(data, false); token != nil {
+				return advance, token, nil
+			}
+			return 0, nil, output.err
+		}
+		return bufio.ScanLines(data, atEOF)
+	})
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line == "" {
@@ -267,10 +280,22 @@ func (c *CodeInterpreter) RunCode(ctx context.Context, code string, opts *RunCod
 	}
 
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to read execution output: %w", err)
 	}
 
 	return execution, nil
+}
+
+// errReader records the last error read from r.
+type errReader struct {
+	r   io.Reader
+	err error
+}
+
+func (e *errReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	e.err = err
+	return n, err
 }
 
 // parseOutput parses a line of output from the Jupyter execution
@@ -395,12 +420,12 @@ func (c *CodeInterpreter) CreateCodeContext(ctx context.Context, opts *CreateCon
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		bodyText, _ := io.ReadAll(resp.Body)
+		bodyText, _ := requestconfig.ReadErrorBody(resp.Body)
 		return nil, fmt.Errorf("create context failed: %s %s", resp.Status, string(bodyText))
 	}
 
 	var responseData map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&responseData); err != nil {
+	if err := json.NewDecoder(requestconfig.LimitReader(resp.Body, requestconfig.MaxResponseBodyBytes)).Decode(&responseData); err != nil {
 		return nil, err
 	}
 

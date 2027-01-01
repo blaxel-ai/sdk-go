@@ -59,6 +59,9 @@ jobs:
       - name: Run FS.CP quoting regression tests
         run: go test . -run '^TestFSCPQuotesPaths$' -race -count=1
 
+      - name: Run response limit regression tests
+        run: go test . ./internal/requestconfig -run '^TestResponseLimit' -race -count=1
+
       - name: Run debug log redaction regression tests
         run: go test ./option -run '^TestDebugLogRedactsCredentialHeaders$' -race -count=1
 

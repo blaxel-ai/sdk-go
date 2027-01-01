@@ -382,7 +382,7 @@ func (b *bodyWithTimeout) Close() error {
 
 func retryDelay(res *http.Response, retryCount int) time.Duration {
 	// If the backend tells us to wait a certain amount of time, use that value
-	if retryAfterDelay, ok := parseRetryAfterHeader(res); ok {
+	if retryAfterDelay, ok := serverRetryDelay(res); ok {
 		return max(0, retryAfterDelay)
 	}
 
@@ -538,7 +538,7 @@ func (cfg *RequestConfig) Execute() (err error) {
 	}
 
 	if res.StatusCode >= 400 {
-		contents, err := io.ReadAll(res.Body)
+		contents, err := readErrorResponse(res)
 		_ = res.Body.Close()
 		if err != nil {
 			return err
@@ -578,7 +578,7 @@ func (cfg *RequestConfig) Execute() (err error) {
 		return nil
 	}
 
-	contents, err := io.ReadAll(res.Body)
+	contents, err := ReadLimited(res.Body, MaxResponseBodyBytes)
 	_ = res.Body.Close()
 	if err != nil {
 		return fmt.Errorf("error reading response body: %w", err)

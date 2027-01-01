@@ -11,11 +11,15 @@ import (
 	"fmt"
 	"github.com/blaxel-ai/sdk-go/internal/apiwarning"
 	"io"
+	"io/fs"
+	"math/rand/v2"
 	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -1092,7 +1096,7 @@ func (r *SandboxInstanceProcessService) StreamLogs(ctx context.Context, identifi
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
+			body, _ := requestconfig.ReadErrorBody(resp.Body)
 			reportError(fmt.Errorf("failed to stream logs (HTTP %d): %s", resp.StatusCode, string(body)))
 			return
 		}
@@ -1185,7 +1189,7 @@ func (r *SandboxInstanceProcessService) ExecWithStreaming(ctx context.Context, b
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(resp.Body)
+		bodyBytes, _ := requestconfig.ReadErrorBody(resp.Body)
 		return nil, fmt.Errorf("failed to execute process: %s", string(bodyBytes))
 	}
 
@@ -1195,7 +1199,7 @@ func (r *SandboxInstanceProcessService) ExecWithStreaming(ctx context.Context, b
 	// If server doesn't support streaming, fall back to regular JSON response
 	if !isStreaming {
 		var result ProcessResponse
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		if err := json.NewDecoder(requestconfig.LimitReader(resp.Body, requestconfig.MaxResponseBodyBytes)).Decode(&result); err != nil {
 			return nil, fmt.Errorf("failed to decode response: %w", err)
 		}
 
@@ -1340,7 +1344,9 @@ func (r *SandboxInstanceFSService) Read(ctx context.Context, path string, opts .
 }
 
 // ReadBinary reads a file and returns its content as raw bytes.
-// This is useful for binary files like images, PDFs, etc.
+// This is useful for binary files like images, PDFs, etc. The whole file is
+// held in memory, so a file over 100 MiB returns an error wrapping
+// [ErrResponseTooLarge]; use Download for larger files.
 func (r *SandboxInstanceFSService) ReadBinary(ctx context.Context, path string, opts ...option.RequestOption) ([]byte, error) {
 	opts = slices.Concat(r.options, opts)
 	opts = append(opts, option.WithHeader("Accept", "application/octet-stream"))
@@ -1407,19 +1413,121 @@ func (r *SandboxInstanceFSService) WriteTree(ctx context.Context, files map[stri
 	return err
 }
 
-// Download copies a file from the sandbox to localPath on this machine, with
-// mode 0644, replacing any existing file. The whole file is held in memory.
+// Download copies a file from the sandbox to localPath on this machine,
+// replacing any existing file (keeping its mode; a new file gets 0644 less
+// the umask). If localPath is a symlink, the file it points to is replaced.
+// The file is streamed to a temporary file in the same directory, not held in
+// memory, and renamed over the destination only once complete: on failure the
+// destination is left as it was. Because of the rename, a destination with
+// other hard links becomes a new file; the other links keep the old contents.
+// A destination that is not a regular file, such as a named pipe or device, is
+// written in place.
 func (r *SandboxInstanceFSService) Download(ctx context.Context, remotePath string, localPath string, opts ...option.RequestOption) error {
-	data, err := r.ReadBinary(ctx, remotePath, opts...)
-	if err != nil {
+	opts = slices.Concat(r.options, opts)
+	opts = append(opts, option.WithHeader("Accept", "application/octet-stream"))
+
+	var res *http.Response
+	requestPath := fmt.Sprintf("filesystem/%s", remotePath)
+	if err := requestconfig.ExecuteNewRequest(ctx, http.MethodGet, requestPath, nil, &res, opts...); err != nil {
 		return fmt.Errorf("failed to read remote file: %w", err)
 	}
+	defer res.Body.Close()
 
-	if err := os.WriteFile(localPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write local file: %w", err)
+	if err := downloadTo(localPath, res.Body); err != nil {
+		return fmt.Errorf("failed to download file: %w", err)
 	}
-
 	return nil
+}
+
+// downloadTo writes body to a temporary file next to localPath (after
+// following symlinks) and renames it over that path only once the whole body
+// is written, so a failed copy leaves any existing file untouched.
+func downloadTo(localPath string, body io.Reader) (err error) {
+	if info, statErr := os.Stat(localPath); statErr == nil && !info.Mode().IsRegular() && !info.IsDir() {
+		return writeInPlace(localPath, body)
+	}
+	localPath, err = followSymlinks(localPath)
+	if err != nil {
+		return err
+	}
+	info, statErr := os.Stat(localPath)
+	f, err := createDownloadTemp(filepath.Dir(localPath))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(f.Name())
+		}
+	}()
+	_, err = io.Copy(f, body)
+	if err == nil && statErr == nil {
+		err = f.Chmod(info.Mode().Perm())
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), localPath)
+}
+
+// writeInPlace writes body to an existing file that is not a regular file,
+// such as a named pipe or device, which a rename would replace.
+func writeInPlace(path string, body io.Reader) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, body)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+// followSymlinks returns the path a write to path would reach: the target of
+// a chain of symlinks, which need not exist yet. Paths are not cleaned before
+// their directory is resolved, so ".." after a symlinked directory goes where
+// the OS would take it.
+func followSymlinks(path string) (string, error) {
+	for range 255 {
+		dir, base := filepath.Split(path)
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			if dir == "" {
+				return path, nil
+			}
+			realDir, err := filepath.EvalSymlinks(dir)
+			if err != nil {
+				return path, nil
+			}
+			return filepath.Join(realDir, base), nil
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(target) {
+			target = dir + target
+		}
+		path = target
+	}
+	return "", &os.PathError{Op: "open", Path: path, Err: syscall.ELOOP}
+}
+
+// createDownloadTemp creates a new file in dir with mode 0644 (less the
+// umask), under a short random name so a long localPath name still fits.
+func createDownloadTemp(dir string) (*os.File, error) {
+	for range 100 {
+		name := filepath.Join(dir, ".download-"+strconv.FormatUint(rand.Uint64(), 36))
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+		if !errors.Is(err, fs.ErrExist) {
+			return f, err
+		}
+	}
+	return nil, errors.New("could not create a temporary download file")
 }
 
 // --- Directory Operations ---
@@ -1583,7 +1691,7 @@ func (r *SandboxInstanceFSService) Watch(ctx context.Context, path string, callb
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
+			body, _ := requestconfig.ReadErrorBody(resp.Body)
 			reportError(fmt.Errorf("failed to watch (HTTP %d): %s", resp.StatusCode, string(body)))
 			return
 		}
